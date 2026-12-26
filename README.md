@@ -13,6 +13,12 @@ Install the Lantern repository once. Kodi then keeps Lantern up to date.
 3. Go to Add-ons > Install from zip file and pick `lantern.zip`.
 4. Go to Add-ons > Install from repository > Lantern Repository > Program add-ons > Lantern > Install.
 
+### The Lantern skin
+
+A look for all of Kodi 20, 21 and 22, in the same style: Showcase, Poster grid and List with details for any video list. It is a general Kodi skin based on Estuary.
+
+Go to Add-ons > Install from repository > Lantern Repository > Look and feel > Skin > Lantern Skin > Install.
+
 Lantern checks for a new version each time it opens. You can turn that off in its settings.
 
 ## Release a new version
@@ -25,6 +31,7 @@ Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.p
 - `tools/build_skin.py` writes the window layouts and textures (needs Pillow).
 - `tools/test.py OUTPUT_FOLDER` runs the checks against a simulated Kodi and draws each screen. It needs Pillow and the Inter font.
 
+- `tools/build_skin_addon.py` makes the skin from Estuary, for each Kodi generation. The zips in `repo/skin.lantern/` hold its full source.
 - `tools/test_update.py` checks the updater. Run it from the main folder.
 
-Licensed under MIT.
+The Lantern add-on is licensed under MIT. The skin keeps Estuary's licences: GPL-2.0 for the code and CC BY-SA 4.0 for the artwork.
