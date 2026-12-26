@@ -12,6 +12,7 @@ import xbmcvfs
 
 from . import api as api_mod
 from . import smart
+from . import update
 
 ADDON = xbmcaddon.Addon()
 PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
@@ -680,6 +681,14 @@ def run():
     if home.getProperty('lantern.open'):
         return
     home.setProperty('lantern.open', '1')
+    try:
+        fresh = ADDON.getSetting('updates') != 'false' and update.run(Store())
+    except Exception:
+        log(traceback.format_exc())
+        fresh = False
+    if fresh:
+        home.clearProperty('lantern.open')
+        return xbmc.executebuiltin('RunScript(script.lantern)')
     w = MainWindow('lantern-main.xml', PATH, 'Default', '1080i')
     try:
         w.doModal()

@@ -6,14 +6,25 @@ Title information and artwork come from AniList. Lantern does not supply video. 
 
 ## Install
 
-1. Download [script.lantern-1.0.0.zip](https://github.com/bthy5/lantern/raw/main/script.lantern-1.0.0.zip).
+Install the Lantern repository once. Kodi then keeps Lantern up to date.
+
+1. Download [lantern.zip](https://github.com/bthy5/Lantern/raw/main/lantern.zip).
 2. In Kodi, turn on Settings > System > Add-ons > Unknown sources.
-3. Go to Add-ons > Install from zip file and pick the zip.
+3. Go to Add-ons > Install from zip file and pick `lantern.zip`.
+4. Go to Add-ons > Install from repository > Lantern Repository > Program add-ons > Lantern > Install.
+
+Lantern checks for a new version each time it opens. You can turn that off in its settings.
+
+## Release a new version
+
+Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push.
 
 ## Develop
 
 - `script.lantern/` is the add-on.
 - `tools/build_skin.py` writes the window layouts and textures (needs Pillow).
 - `tools/test.py OUTPUT_FOLDER` runs the checks against a simulated Kodi and draws each screen. It needs Pillow and the Inter font.
+
+- `tools/test_update.py` checks the updater. Run it from the main folder.
 
 Licensed under MIT.

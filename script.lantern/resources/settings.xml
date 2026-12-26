@@ -4,4 +4,5 @@
 <setting id="anilist" type="string" label="32004" help="32005"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32004</heading></control></setting>
 <setting id="spoilers" type="boolean" label="32006"><level>0</level><default>false</default><control type="toggle"/></setting>
 <setting id="alerts" type="boolean" label="32007"><level>0</level><default>true</default><control type="toggle"/></setting>
+<setting id="updates" type="boolean" label="32008"><level>0</level><default>true</default><control type="toggle"/></setting>
 </group></category></section></settings>

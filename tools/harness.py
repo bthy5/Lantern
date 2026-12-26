@@ -6,7 +6,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true'}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true'}
 CMDS, DIALOG = [], []
 
 class LI:

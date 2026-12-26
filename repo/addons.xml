@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addons>
+<addon id="script.lantern" name="Lantern" version="1.1.0" provider-name="Lantern">
+  <requires><import addon="xbmc.python" version="3.0.1"/></requires>
+  <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
+  <extension point="xbmc.service" library="service.py"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Browse, sort and search anime</summary>
+    <description lang="en_GB">A remote-friendly anime browser: categories you can mix, three views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
+    <platform>all</platform>
+    <license>MIT</license>
+    <news>1.1.0: Lantern checks for updates each time it opens.</news>
+    <source>https://github.com/bthy5/Lantern</source>
+    <assets><icon>icon.png</icon><fanart>fanart.jpg</fanart></assets>
+  </extension>
+</addon>
+<addon id="repository.lantern" name="Lantern Repository" version="1.0.0" provider-name="Lantern">
+  <extension point="xbmc.addon.repository" name="Lantern Repository">
+    <dir>
+      <info compressed="false">https://raw.githubusercontent.com/bthy5/Lantern/main/repo/addons.xml</info>
+      <checksum>https://raw.githubusercontent.com/bthy5/Lantern/main/repo/addons.xml.md5</checksum>
+      <datadir zip="true">https://raw.githubusercontent.com/bthy5/Lantern/main/repo/</datadir>
+      <hashes>sha256</hashes>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Installs Lantern and keeps it up to date</summary>
+    <description lang="en_GB">Installs Lantern and keeps it up to date from github.com/bthy5/Lantern.</description>
+    <platform>all</platform>
+    <license>MIT</license>
+    <assets><icon>icon.png</icon><fanart>fanart.jpg</fanart></assets>
+  </extension>
+</addon>
+</addons>

@@ -35,3 +35,7 @@ msgctxt "#32007"
 msgid "Tell me when a saved title airs"
 msgstr ""
 
+msgctxt "#32008"
+msgid "Check for updates when Lantern opens"
+msgstr ""
+

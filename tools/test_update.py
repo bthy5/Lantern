@@ -1,0 +1,55 @@
+import harness as H, sys, io, time, types
+from resources.lib import ui, update
+x, g = sys.modules['xbmc'], sys.modules['xbmcgui']
+S = {'v': '1.1.0', 'installs': True, 'repo': True, 'feed': open('repo/addons.xml').read(), 'cancel': False}
+notes, opened = [], []
+x.getInfoLabel = lambda k: S['v']
+x.getCondVisibility = lambda c: S['repo']
+def builtin(c):
+    H.CMDS.append(c)
+    if c == 'UpdateAddonRepos' and S['installs']: S['v'] = '1.2.0'
+x.executebuiltin = builtin
+class Mon:
+    def waitForAbort(s, t): time.sleep(.01); return False
+    def abortRequested(s): return False
+x.Monitor = Mon
+class DP:
+    def create(s, *a): pass
+    def update(s, n): assert 0 <= n <= 100
+    def iscanceled(s): return S['cancel']
+    def close(s): pass
+g.DialogProgress = DP
+H.Dlg.notification = lambda s, *a: notes.append(a)
+real_open = update.urllib.request.urlopen
+def fake(req, timeout=0):
+    if S['feed'] is None: raise OSError('offline')
+    return io.BytesIO(S['feed'].encode())
+update.urllib.request.urlopen = fake
+class St:
+    def __init__(s): s.d = {}
+    def save(s): pass
+assert update.latest() == '1.1.0'
+assert not update.run(St()) and not H.CMDS                      # already current
+S['feed'] = S['feed'].replace('version="1.1.0" provider', 'version="1.2.0" provider')
+assert update.latest() == '1.2.0'
+assert update.run(St()) and H.CMDS == ['UpdateAddonRepos']        # updates
+assert not update.run(St())                                       # and is then current
+S.update(v='1.1.0', installs=False); st = St()
+assert not update.run(st, wait=.3) and notes                      # Kodi refused: open anyway
+n = len(H.CMDS); assert not update.run(st, wait=.3) and len(H.CMDS) == n   # and no nagging
+S['repo'] = False; assert not update.run(St()) and H.CMDS[-1][0] == 'ok'
+S.update(repo=True, feed=None); assert not update.run(St())     # offline
+S['feed'] = '<html>nope'; assert not update.run(St())
+assert update.number('1.10.0') > update.number('1.9.2')
+# full launch: reopens after updating, opens normally otherwise
+props = {}
+class Home:
+    def __init__(s, i): pass
+    getProperty = lambda s, k: props.get(k, '')
+    setProperty = lambda s, k, v: props.__setitem__(k, v)
+    clearProperty = lambda s, k: props.pop(k, None)
+g.Window = Home
+ui.MainWindow = lambda *a: types.SimpleNamespace(doModal=lambda: opened.append(1), command=None)
+ui.update.run = lambda s: True; ui.run(); assert H.CMDS[-1] == 'RunScript(script.lantern)' and not opened and not props
+ui.update.run = lambda s: 1 / 0; ui.run(); assert opened == [1] and not props
+print('update checks passed')
