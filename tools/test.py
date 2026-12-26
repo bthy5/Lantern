@@ -1,0 +1,49 @@
+import harness as H, time, os, sys, json
+from resources.lib import api, smart, ui
+api.Api._post = H.fake_post
+OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
+ix = smart.Index(H.M)
+def top(q, n=3): return [m['title']['english'] for m in ix.search(q)[:n]]
+CASES = [('aot', 'Attack on Titan'), ('aot s3', 'Attack on Titan Season 3'), ('atack on titen', 'Attack on Titan'), ('shingeki', 'Attack on Titan'), ('friren', 'Frieren'), ('jjk', 'Jujutsu'), ('demon slayer', 'Demon Slayer'), ('demon slyer', 'Demon Slayer'),
+ ('funny isekai', 'KONOSUBA'), ('sad romance movie', ('Your', 'A Silent')), ('like death note', ('MONSTER', 'Code')), ('90s space', ('Cowboy', 'Trigun')), ('cooking', 'Food Wars'), ('student finds a notebook that kills', 'Death Note'), ('slime', 'That Time'),
+ ('volleyball', 'Haikyu'), ('isekai 2016', ('KONO', 'Re:Z')), ('dea', 'Death'), ('konosuba', 'KONO'), ('your name', 'Your Name'), ('qqqqzz', None)]
+for q, w in CASES:
+    r = top(q); ok = (not r) if w is None else bool(r) and r[0].startswith(w); print('ok  ' if ok else 'FAIL', q, '->', r)
+    assert ok
+big = smart.Index([dict(m, id=i * 100 + m['id'], title={'english': m['title']['english'] + ' ' + str(i), 'romaji': m['title']['romaji'], 'native': None}) for i in range(68) for m in H.M])
+for q in ('atack on titen', 'funny isekai', 'like death note'):
+    t = time.time(); big.search(q); print('1500 titles, %-16s %.0f ms' % (q, 1000 * (time.time() - t)))
+names = [c[0] for c in smart.CATEGORIES]; assert len(set(names)) == len(names) and set(smart.WORDS.values()) <= set(names)
+b = api.Api(H.DATA); assert [m['title']['english'][:4] for m in b.browse(1, ['Isekai', 'Comedy'])[0]] == ['KONO', 'That']
+assert 'secret' not in api.clean(H.M[0]['description'])
+b.build_index(wait=lambda s: False)
+# drive the real windows
+w = ui.MainWindow('lantern-main.xml'); w.onInit(); time.sleep(.4)
+def shot(n, f): H.draw(w, f, '%s/%s.jpg' % (OUT, n))
+def click(c, pos): w.getControl(c).pos = pos; w.onClick(c); time.sleep(.35)
+assert w.view == 'showcase' and len(w.items) == 22 and w.foc == 52; shot('1-home', 52)
+R = {k: i for i, (k, _) in enumerate(ui.RAIL)}
+click(9000, R['season']); assert w.items
+click(9000, R['categories']); w.getControl(74).pos = 0; shot('2-categories', 74)
+click(74, 0); assert len(w.items) == 5; w.getControl(50).pos = 2; shot('3-isekai', 50)
+H.DIALOG[:] = [[names.index('Isekai'), names.index('Comedy')]]; click(73, 1); assert len(w.items) == 2
+H.DIALOG[:] = [2]; w.change_view(); time.sleep(.2); assert w.view == 'list'; shot('4-mix-list', 51)
+H.DIALOG[:] = [2]; click(73, 0); assert w.sort == 'SCORE_DESC'
+w.onAction(type('A', (), {'getId': lambda s: 92})()); assert w.getProperty('view') == 'categories'
+click(9000, R['calendar']); assert w.items; shot('5-calendar', 50); click(73, 1); assert w.items
+click(9000, R['search'])
+for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
+time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
+H.DIALOG[:] = [2]; click(77, 1); assert not w.results; H.DIALOG[:] = [0]; click(77, 1); assert w.results
+def tw(d):
+    H.draw(d, 200, OUT + '/7-title.jpg'); assert [m['id'] for m in d.row] == [2, 3, 4]
+    d.getControl(200).pos = 3; d.onClick(200); assert '2' in w.store.d['saved']
+    d.getControl(210).pos = 1; d.onClick(210); time.sleep(.3); assert len(d.row) == 5
+    H.DIALOG[:] = [0]; d.getControl(200).pos = 1; d.onClick(200)
+H.Win.script = tw
+w.launch(H.M[1]); assert 'StartAndroidActivity' in w.command; print(w.command)
+assert ui.find_in_library(H.M[0]) == 'ActivateWindow(Videos,videodb://tvshows/titles/7/,return)' and ui.find_in_library(H.M[1]) is None
+H.Win.script = None; w.alive = True; click(9000, R['mylist']); assert len(w.items) == 1
+def down(*a): raise api.ApiError("Can't reach AniList.")
+api.Api._post = down; w.api.cache = H.tempfile.mkdtemp(); click(9000, R['home']); assert 'reach' in w.getProperty('message')
+print('all UI checks passed')

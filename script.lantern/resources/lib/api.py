@@ -1,0 +1,208 @@
+"""AniList metadata client with a disk cache. No Kodi imports."""
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from . import smart
+
+URL = 'https://graphql.anilist.co'
+CARD = '''id title{romaji english native} synonyms format status episodes duration seasonYear averageScore popularity
+genres description(asHtml:false) coverImage{extraLarge large} bannerImage startDate{year month day}
+nextAiringEpisode{airingAt episode} tags{name rank isMediaSpoiler}'''
+TYPES = {'page': 'Int', 'sort': '[MediaSort]', 'search': 'String', 'status': 'MediaStatus', 'status_not': 'MediaStatus',
+         'format': 'MediaFormat', 'genre_in': '[String]', 'tag_in': '[String]', 'startDate_greater': 'FuzzyDateInt',
+         'startDate_lesser': 'FuzzyDateInt', 'episodes_greater': 'Int', 'episodes_lesser': 'Int', 'id_in': '[Int]',
+         'season': 'MediaSeason', 'seasonYear': 'Int', 'minimumTagRank': 'Int'}
+
+
+class ApiError(Exception):
+    pass
+
+
+class Api:
+    def __init__(self, folder):
+        self.folder = folder
+        self.cache = os.path.join(folder, 'cache')
+        os.makedirs(self.cache, exist_ok=True)
+        self.lock = threading.Lock()
+
+    def _post(self, query, variables):
+        body = json.dumps({'query': query, 'variables': variables}).encode()
+        req = urllib.request.Request(URL, body, {'Content-Type': 'application/json', 'Accept': 'application/json',
+                                                 'User-Agent': 'Lantern-Kodi/1.0'})
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    data = json.loads(r.read().decode('utf-8'))
+                if data.get('errors') and not data.get('data'):
+                    raise ApiError(data['errors'][0].get('message', 'AniList returned an error'))
+                return data['data']
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt == 0:
+                    time.sleep(min(10, int(e.headers.get('Retry-After') or 5)))
+                    continue
+                raise ApiError('AniList is busy. Try again in a minute.' if e.code == 429 else 'AniList error %d' % e.code)
+            except (OSError, ValueError) as e:
+                raise ApiError("Can't reach AniList. Check your connection.") from e
+
+    def gql(self, query, variables=None, ttl=3600):
+        variables = variables or {}
+        key = hashlib.sha1((query + json.dumps(variables, sort_keys=True)).encode()).hexdigest()
+        path = os.path.join(self.cache, key + '.json')
+        try:
+            if time.time() - os.path.getmtime(path) < ttl:
+                return read_json(path)
+        except (OSError, ValueError):
+            pass
+        data = self._post(query, variables)
+        write_json(path, data)
+        return data
+
+    def page(self, ttl=3600, **args):
+        """Returns (media list, has more)."""
+        args = {k: v for k, v in args.items() if v is not None}
+        args.setdefault('page', 1)
+        decl = ', '.join('$%s: %s' % (k, TYPES[k]) for k in args)
+        use = ', '.join('%s: $%s' % (k, k) for k in args if k != 'page')
+        q = 'query(%s){Page(page:$page, perPage:50){pageInfo{hasNextPage} media(type:ANIME, isAdult:false, %s){%s}}}' % (decl, use, CARD)
+        p = self.gql(q, args, ttl)['Page']
+        return p['media'], p['pageInfo']['hasNextPage']
+
+    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None):
+        """One screenful of titles. Reads extra pages when mixed categories thin the results."""
+        f = filters or {}
+        a = {'sort': [sort], 'status': f.get('status'), 'format': f.get('type')}
+        if not f.get('status') and not season:
+            a['status_not'] = 'NOT_YET_RELEASED'
+        if f.get('year'):
+            a['startDate_greater'] = f['year'][0] * 10000
+            a['startDate_lesser'] = (f['year'][1] + 1) * 10000
+        if f.get('length'):
+            a['episodes_greater'], a['episodes_lesser'] = f['length'][0] - 1, f['length'][1] + 1
+        if season:
+            a['season'], a['seasonYear'] = season
+        if cats:
+            # ask AniList for the narrowest category, check the rest here
+            lead = next((c for c in cats if all(k == smart.T for k, _ in smart.CAT[c][2])), cats[0])
+            kinds = {k for k, _ in smart.CAT[lead][2]}
+            if kinds == {smart.T}:
+                a['tag_in'], a['minimumTagRank'] = [v for _, v in smart.CAT[lead][2]], smart.TAG_RANK
+            else:
+                a['genre_in'] = [v for k, v in smart.CAT[lead][2] if k == smart.G]
+        got, more = [], True
+        for _ in range(4):
+            media, more = self.page(page=page, **a)
+            got += [m for m in media if all(smart.in_category(m, c) for c in cats)]
+            page += 1
+            if len(got) >= 21 or not more:
+                break
+        return got, page, more
+
+    def search(self, text):
+        return self.page(search=text, sort=['SEARCH_MATCH'], ttl=86400)[0]
+
+    def calendar(self, start, end):
+        out, page = [], 1
+        q = '''query($a:Int,$b:Int,$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage}
+        airingSchedules(airingAt_greater:$a,airingAt_lesser:$b,sort:TIME){airingAt episode media{isAdult %s}}}}''' % CARD
+        while page < 5:
+            p = self.gql(q, {'a': start - 1, 'b': end, 'p': page}, 3600)['Page']
+            out += [s for s in p['airingSchedules'] if s.get('media') and not s['media'].get('isAdult')]
+            if not p['pageInfo']['hasNextPage']:
+                break
+            page += 1
+        return out
+
+    def detail(self, mid):
+        q = '''query($id:Int){Media(id:$id){%s trailer{id site} externalLinks{site url type}
+        studios(isMain:true){nodes{name}} recommendations(sort:RATING_DESC,perPage:12){nodes{mediaRecommendation{isAdult type %s}}}}}''' % (CARD, CARD)
+        return self.gql(q, {'id': mid}, 43200)['Media']
+
+    def watch_order(self, mid):
+        """Follow sequels, prequels and side stories; oldest release first."""
+        q = '''query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME){isAdult %s
+        relations{edges{relationType node{id type}}}}}}''' % CARD
+        links = {'PREQUEL', 'SEQUEL', 'PARENT', 'SIDE_STORY'}
+        found, todo = {}, [mid]
+        for _ in range(8):
+            if not todo or len(found) > 45:
+                break
+            media = self.gql(q, {'ids': sorted(todo)[:50]}, 86400)['Page']['media']
+            seen, todo = set(todo), set()
+            for m in media:
+                found[m['id']] = m
+                for e in m['relations']['edges']:
+                    if e['relationType'] in links and e['node']['type'] == 'ANIME':
+                        todo.add(e['node']['id'])
+            todo = [i for i in todo if i not in found and i not in seen]
+        date = lambda m: tuple((m.get('startDate') or {}).get(k) or 99999 for k in ('year', 'month', 'day'))
+        return sorted((m for m in found.values() if not m.get('isAdult')), key=date)
+
+    def anilist_watching(self, user):
+        q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,status_in:[CURRENT,PLANNING]){
+        lists{entries{progress status media{isAdult %s}}}}}''' % CARD
+        data = self.gql(q, {'u': user}, 900)['MediaListCollection']
+        return [e for l in data['lists'] for e in l['entries'] if not e['media'].get('isAdult')]
+
+    # ----- local title index -----
+    @property
+    def index_path(self):
+        return os.path.join(self.folder, 'titles.json')
+
+    def load_index(self):
+        try:
+            return read_json(self.index_path)
+        except (OSError, ValueError):
+            return []
+
+    def index_stale(self):
+        try:
+            return time.time() - os.path.getmtime(self.index_path) > 7 * 86400
+        except OSError:
+            return True
+
+    def build_index(self, pages=30, wait=time.sleep):
+        """Most popular titles, fetched gently in the background. wait() returns True to stop."""
+        out = {}
+        for p in range(1, pages + 1):
+            media, more = self.page(page=p, sort=['POPULARITY_DESC'], ttl=0)
+            out.update((m['id'], m) for m in media)
+            if p % 5 == 0 or not more:
+                if len(out) >= len(self.load_index()) or not more or p == pages:
+                    write_json(self.index_path, list(out.values()))
+            if not more or wait(2.5):
+                break
+        return len(out)
+
+    def tidy(self):
+        for n in os.listdir(self.cache):
+            p = os.path.join(self.cache, n)
+            if time.time() - os.path.getmtime(p) > 2 * 86400:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
+
+def read_json(path):
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def write_json(path, data):
+    tmp = '%s.%d.tmp' % (path, threading.get_ident())
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def clean(text):
+    text = re.sub(r'~!.*?!~', '', text or '', flags=re.S)
+    text = re.sub(r'<br ?/?>', '\n', text)
+    text = re.sub(r'<[^>]+>|[*_]{2}', '', text)
+    return re.sub(r'\n\s*\n+', '\n', text).strip()
