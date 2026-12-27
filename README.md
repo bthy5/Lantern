@@ -1,8 +1,8 @@
 # Lantern
 
-One place for everything anime: find what to watch next, keep a record of what you have watched, and get to it in one press. Made for the TV remote, for Kodi 20 or later.
+One place for everything anime: find what to watch next, keep a record of what you have watched, and get to it in one press. It comes as an app for Android TV, Google TV and phones, and as an add-on for Kodi 20 or later.
 
-![Home, with Continue watching and New episodes](docs/home.jpg)
+<img src="docs/home.jpg" width="640" alt="Home on a TV, with Continue watching and New episodes"> <img src="docs/phone.jpg" width="200" alt="Home on a phone">
 
 *Drawn with placeholder artwork. The real thing shows each title's own.*
 
@@ -20,6 +20,15 @@ See [what has changed](CHANGELOG.md) in each version.
 
 ## Install
 
+### The app, for Android TV, Google TV and phones
+
+1. Download [lantern.apk](https://github.com/bthy5/Lantern/releases/latest/download/lantern.apk) on the device, and open it. On a TV, an app such as Downloader can fetch it.
+2. Allow installing from that source when Android asks.
+
+It needs Android 7 or later and updates itself. The first update asks for permission; from Android 12 later ones install when you leave the app.
+
+### The Kodi add-on
+
 Install the Lantern repository once. Kodi then keeps Lantern up to date.
 
 1. Download [lantern.zip](https://github.com/bthy5/Lantern/raw/main/lantern.zip).
@@ -27,13 +36,23 @@ Install the Lantern repository once. Kodi then keeps Lantern up to date.
 3. Go to Add-ons > Install from zip file and pick `lantern.zip`.
 4. Go to Add-ons > Install from repository > Lantern Repository > Program add-ons > Lantern > Install.
 
+Lantern checks for a new version each time it opens. You can turn that off in its settings.
+
 ### The Lantern skin
 
 A look for all of Kodi 20, 21 and 22, in the same style: Showcase, Poster grid and List with details for any video list. It is a general Kodi skin based on Estuary.
 
 Go to Add-ons > Install from repository > Lantern Repository > Look and feel > Skin > Lantern Skin > Install.
 
-Lantern checks for a new version each time it opens. You can turn that off in its settings.
+## The app
+
+The app picks its look by itself: one for the remote on a TV, one for touch on a phone. Settings > Made for changes it. Everything below about finding, tracking and picking anime works the same way in both versions.
+
+- **Watch** opens the title in the streaming app on the device, or its website. The service you pick is remembered for that show.
+- **Coming back** from a service, Lantern asks what you watched, and one press notes it.
+- **Notice episodes by itself**, in Settings, lets Lantern see the name and position of what other apps play. Android calls this notification access. Lantern reads no notifications, and what it sees stays on the device. It works only where a service shares the show and episode with Android; otherwise Lantern keeps asking. Many TVs have no screen for this permission. From a computer: `adb shell cmd notification allow_listener io.github.bthy5.lantern/io.github.bthy5.lantern.Watcher`
+- **Kodi on the same device:** Watch also offers Kodi, which opens the title in your own add-ons through Lantern there, and both share the episodes you have seen. In Kodi, Settings > Services > Control > Allow remote control from applications on this system must be on, which is usual.
+- **Your lists** on other devices stay in step through AniList or MyAnimeList, once you have signed in on each.
 
 ## Watch
 
@@ -97,7 +116,9 @@ Settings has a switch for a Hentai category. It is off by default. These titles 
 
 ## Release a new version
 
-Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push.
+Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push to `main`. Kodi reads the new version from there. GitHub builds the app from the same version, tries it on a pretend phone and publishes it as a release, where the app finds it.
+
+Publishing the app needs one thing set up once: a repository secret called `SIGNING_PASSWORD`, at least 20 characters, under Settings > Secrets and variables > Actions. The first build after that makes the signing key `app/lantern.p12`, locked with that password. Keep the password somewhere safe. Without it no update can be installed over the app people have.
 
 ## Develop
 
@@ -106,6 +127,8 @@ Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.p
 - `tools/test.py OUTPUT_FOLDER` runs the checks against a simulated Kodi and draws each screen. It needs Pillow and the Inter font.
 
 - `tools/build_skin_addon.py` makes the skin from Estuary, for each Kodi generation. The zips in `repo/skin.lantern/` hold its full source.
+- `app/` is the Android app. Its screens are in `app/src/main/assets/web`, and it uses the add-on's own Python code from `script.lantern/resources/lib`.
+- `tools/app_dev.py --fake` shows the app's screens in a browser, and `node tools/test_app.js FOLDER` checks them as a TV and as a phone.
 - `tools/test_update.py` checks the updater. Run it from the main folder.
 
 The Lantern add-on is licensed under MIT. The skin keeps Estuary's licences: GPL-2.0 for the code and CC BY-SA 4.0 for the artwork.

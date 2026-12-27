@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="script.lantern" name="Lantern" version="2.4.0" provider-name="Lantern">
+<addon id="script.lantern" name="Lantern" version="2.5.0" provider-name="Lantern">
   <requires><import addon="xbmc.python" version="3.0.1"/></requires>
   <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
   <extension point="xbmc.service" library="service.py"/>
@@ -8,7 +8,8 @@
     <description lang="en_GB">Finds your next anime from what you watch and like, keeps your watch history from AniList, MyAnimeList, Kitsu and Kodi in one place, and takes you straight to the next episode in your own add-ons and streaming apps. Categories you can mix, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>2.4.0: Every title shows whether it is dubbed in English or sub only, and you can filter by it.
+    <news>2.5.0: Lantern is also an app for Android TV, Google TV and phones. On the same device it shares the episodes you have seen with Lantern in Kodi, and can open titles in your Kodi add-ons.
+2.4.0: Every title shows whether it is dubbed in English or sub only, and you can filter by it.
 2.3.0: Surprise me picks something new for your mood and time. Everyone can have their own lists, picks and accounts. Your year in anime, under Watched.
 2.2.0: Continue watching and new episodes on Home. Lantern notes the episodes you play and updates your accounts. Watch goes straight to the add-on that worked last time. Failed updates try again sooner.
 2.1.0: Back from an add-on returns to Lantern, right where you were.

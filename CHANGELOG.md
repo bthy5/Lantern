@@ -1,5 +1,11 @@
 # Changes
 
+## 2.5.0
+
+- Lantern as an app of its own, for Android TV, Google TV, phones and tablets. It has one look for the remote and one for touch, works without Kodi, and updates itself. From now on every version comes out for both.
+- The app opens titles in Crunchyroll, HIDIVE and other apps on the device, and asks what you watched when you come back. With your permission it can notice episodes by itself where the service shares their names.
+- With Kodi on the same device, the app can open titles in your Kodi add-ons, and both share the episodes you have seen.
+
 ## 2.4.0
 
 - Every title shows whether it is dubbed in English or sub only, on its picture and in its details.

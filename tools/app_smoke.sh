@@ -5,6 +5,7 @@ say() { adb logcat -d -s Lantern python.stdout python.stderr AndroidRuntime:E > 
 adb install -r lantern.apk || exit 1
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 wait_for() { for _ in $(seq 60); do adb logcat -d -s Lantern | grep -q "$1" && return 0; sleep 2; done; echo "::error::never saw: $1"; say; grep -E "FATAL|Error|Exception" shots/log.txt | head -5 | while read -r l; do echo "::error::$l"; done; shot failed; exit 1; }
+adb shell settings put global hide_error_dialogs 1       # the pretend phone's own apps can freeze
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity
 wait_for "shown home"; sleep 12; shot phone-home
