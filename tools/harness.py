@@ -7,10 +7,10 @@ sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
 SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true'}
-CMDS, DIALOG = [], []
+CMDS, DIALOG, SHOWN, SENT = [], [], [], []
 
 class LI:
-    def __init__(s, label='', offscreen=False): s.label, s.p, s.art = label, {}, {}
+    def __init__(s, label='', label2='', offscreen=False): s.label, s.p, s.art = label, {}, {}
     def setArt(s, a): s.art.update(a)
     def setProperties(s, p):
         assert all(isinstance(v, str) for v in p.values()), p
@@ -38,18 +38,36 @@ class Win:
         s.onInit(); time.sleep(.3)
         if Win.script: Win.script(s)
 class Dlg:
-    def select(s, h, o, preselect=0): return DIALOG.pop(0)
+    def select(s, h, o, preselect=0, useDetails=False):
+        SHOWN[:] = [getattr(x, 'label', x) for x in o]; return DIALOG.pop(0)
     def multiselect(s, h, o, preselect=()): return DIALOG.pop(0)
     def ok(s, h, m): CMDS.append(('ok', h, m))
     def notification(s, *a): raise AssertionError(a)
+class Prog:
+    def create(s, *a): pass
+    def update(s, *a): pass
+    def close(s): pass
+    def iscanceled(s): return False
+class Mon:
+    def waitForAbort(s, t=0): time.sleep(min(t, .01)); return False
 class Add:
     def getAddonInfo(s, k): return ROOT if k == 'path' else DATA + '/'
     def getSetting(s, k): return SET[k]
     def openSettings(s): CMDS.append('settings')
 x = types.ModuleType('xbmc'); x.LOGINFO = 1; x.log = lambda m, l=0: print(m); x.sleep = lambda n: None
 x.getCondVisibility = lambda c: True; x.executebuiltin = CMDS.append
-x.executeJSONRPC = lambda q: json.dumps({'result': {'tvshows': [{'title': 'Frieren: Beyond Journey\u2019s End', 'originaltitle': '', 'tvshowid': 7}]}})
-g = types.ModuleType('xbmcgui'); g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window = LI, Win, Win, Dlg, Win
+ADDONS = [('plugin.video.alpha', 'Alpha', 'pluginsource', 'video'), ('plugin.video.zed', '[COLOR red]Zed[/COLOR]', 'pluginsource', 'video'), ('script.lantern', 'Lantern', 'script', 'video'),
+          ('script.vid', 'Vid script', 'script', 'video'), ('plugin.program.tool', 'Tool', 'pluginsource', 'executable'), ('plugin.video.alpha', 'Alpha', 'pluginsource', 'executable')]
+MENU, INFO = [], {}
+def jsonrpc(q):
+    q = json.loads(q); p, m = q['params'], q['method']
+    if m == 'Addons.GetAddons': r = {'addons': [{'addonid': i, 'name': n, 'type': p['type'], 'thumbnail': ''} for i, n, t, c in ADDONS if p['type'] == 'xbmc.python.' + t and p['content'] == c]}
+    elif m == 'Files.GetDirectory': r = {'files': MENU}
+    elif m == 'Input.SendText': SENT.append((p['text'], p['done'])); r = 'OK'
+    else: r = {'tvshows': [{'title': 'Frieren: Beyond Journey\u2019s End', 'originaltitle': '', 'tvshowid': 7}]}
+    return json.dumps({'result': r})
+x.executeJSONRPC, x.Monitor, x.getInfoLabel = jsonrpc, Mon, lambda k: INFO.get(k, '')
+g = types.ModuleType('xbmcgui'); g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window, g.DialogProgress = LI, Win, Win, Dlg, Win, Prog
 a = types.ModuleType('xbmcaddon'); a.Addon = Add
 v = types.ModuleType('xbmcvfs'); v.translatePath = lambda p: p
 sys.modules.update(xbmc=x, xbmcgui=g, xbmcaddon=a, xbmcvfs=v)

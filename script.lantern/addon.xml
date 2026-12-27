@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="script.lantern" name="Lantern" version="1.1.0" provider-name="Lantern">
+<addon id="script.lantern" name="Lantern" version="1.2.0" provider-name="Lantern">
   <requires><import addon="xbmc.python" version="3.0.1"/></requires>
   <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
   <extension point="xbmc.service" library="service.py"/>
@@ -8,7 +8,8 @@
     <description lang="en_GB">A remote-friendly anime browser: categories you can mix, three views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>1.1.0: Lantern checks for updates each time it opens.</news>
+    <news>1.2.0: Where to watch now lists every add-on you have installed and searches it for the title.
+1.1.0: Lantern checks for updates each time it opens.</news>
     <source>https://github.com/bthy5/Lantern</source>
     <assets><icon>icon.png</icon><fanart>fanart.jpg</fanart></assets>
   </extension>

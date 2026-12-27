@@ -42,6 +42,25 @@ def tw(d):
     H.DIALOG[:] = [0]; d.getControl(200).pos = 1; d.onClick(200)
 H.Win.script = tw
 w.launch(H.M[1]); assert 'StartAndroidActivity' in w.command; print(w.command)
+# any installed add-on
+assert H.SHOWN == ['Crunchyroll', 'Alpha', 'Vid script', 'Zed', 'Other add-ons'], H.SHOWN
+def pick(*choices):
+    def go(d): H.DIALOG[:] = list(choices); d.getControl(200).pos = 1; d.onClick(200)
+    H.Win.script = go; H.CMDS.clear(); H.SENT.clear(); w.command = None; w.alive = True
+    w.launch(H.M[1]); w.command(); return list(H.CMDS), list(H.SENT)
+row = lambda l, f, t='directory': {'label': l, 'file': f, 'filetype': t}
+S = 'plugin://plugin.video.zed/?a=search,"x"(1)'
+H.MENU[:] = [row('Search history', 'plugin://z/h'), row('[B]Search[/B]', S), row('Search movies', 'plugin://z/m')]
+assert pick(3) == (['ActivateWindow(Videos,"plugin://plugin.video.zed/?a=search,\\"x\\"(1)",return)'], [('Attack on Titan', True)])
+H.MENU[:] = [row('Airing', 'plugin://z/a')]        # no search: opens at the start, user confirms the text; last used is listed first
+assert pick(0) == (['ActivateWindow(Videos,"plugin://plugin.video.zed/",return)'], [('Attack on Titan', False)]) and H.SHOWN[0] == 'Zed', H.SHOWN
+H.INFO['Container.PluginName'] = 'plugin.video.zed'; H.MENU[:] = [row('Find', 'plugin://z/f', 'file')]
+assert pick(0)[0][1] == 'RunPlugin("plugin://z/f")'
+assert pick(3) == (['RunAddon(script.vid)'], [('Attack on Titan', False)])
+H.MENU[:] = []; assert pick(4, 0)[0] == ['ActivateWindow(Programs,"plugin://plugin.program.tool/",return)'] and H.SHOWN == ['Tool'], H.SHOWN
+H.INFO['Control.GetLabel(311)'] = 'Enter password'; H.SENT.clear()
+assert not ui.addons.type_title({'id': 'q'}, 'x', True, first=.2) and not H.SENT
+H.INFO.clear()
 assert ui.find_in_library(H.M[0]) == 'ActivateWindow(Videos,videodb://tvshows/titles/7/,return)' and ui.find_in_library(H.M[1]) is None
 H.Win.script = None; w.alive = True; click(9000, R['mylist']); assert len(w.items) == 1
 def down(*a): raise api.ApiError("Can't reach AniList.")

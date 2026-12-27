@@ -2,7 +2,7 @@
 
 A remote-friendly anime browser for Kodi 20 or later: 48 categories you can mix, three views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions.
 
-Title information and artwork come from AniList. Lantern does not supply video. Titles open from your own Kodi library or in the streaming app that carries them.
+Title information and artwork come from AniList. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in any add-on you have installed.
 
 ## Install
 
@@ -20,6 +20,10 @@ A look for all of Kodi 20, 21 and 22, in the same style: Showcase, Poster grid a
 Go to Add-ons > Install from repository > Lantern Repository > Look and feel > Skin > Lantern Skin > Install.
 
 Lantern checks for a new version each time it opens. You can turn that off in its settings.
+
+## Where to watch
+
+Where to watch lists the streaming services for a title and every video add-on installed in Kodi. Other add-ons holds the program and music ones. Pick an add-on and Lantern opens its Search and types the title. If an add-on has no Search on its first screen, it opens at the start and Lantern fills in the title when you open a search there.
 
 ## Release a new version
 

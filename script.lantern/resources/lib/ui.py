@@ -10,6 +10,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
+from . import addons
 from . import api as api_mod
 from . import smart
 from . import update
@@ -135,7 +136,7 @@ def find_in_library(m):
 
 class TitleWindow(xbmcgui.WindowXMLDialog):
     api = store = media = None
-    command = None      # Kodi command to run once every Lantern window is closed
+    command = None      # Kodi command, or a function, to run once every Lantern window is closed
 
     def onInit(self):
         if getattr(self, 'ready', False):
@@ -226,20 +227,51 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
                                 'Jellyfin, Emby or Plex add-on that syncs to the Kodi library, show up here.')
 
     def do_where(self):
+        """Streaming services for this title, then every video add-on installed in Kodi."""
         links = [l for l in self.media.get('externalLinks') or [] if l.get('type') == 'STREAMING' and l.get('url')]
-        if not links:
-            return xbmcgui.Dialog().ok('Where to watch', 'AniList has no streaming service listed for this title.')
-        i = xbmcgui.Dialog().select('Where to watch', [l['site'] for l in links])
+        found = addons.installed()
+        last = self.store.d.get('last_addon')
+        found.sort(key=lambda a: a['id'] != last)      # the one used last goes first
+        rows = [('addon', a) for a in found if a['id'] == last] + [('link', l) for l in links]
+        rows += [('addon', a) for a in found if a['id'] != last] + [('more', None)]
+        i = self.pick('Where to watch', rows)
         if i < 0:
             return
-        url = links[i]['url']
+        if rows[i][0] == 'more':
+            known = {a['id'] for a in found}
+            rows = [('addon', a) for a in addons.installed(('executable', 'audio')) if a['id'] not in known]
+            if not rows:
+                return xbmcgui.Dialog().ok('Other add-ons', 'Kodi has no other add-ons that can be opened.')
+            i = self.pick('Other add-ons', rows)
+            if i < 0:
+                return
+        kind, x = rows[i]
+        if kind == 'addon':
+            self.store.d['last_addon'] = x['id']
+            self.store.save()
+            title, movie = title_of(self.media), self.media.get('format') == 'MOVIE'
+            self.command = lambda: addons.send(x, title, movie)
+            return self.finish()
+        url = x['url']
         if urllib.parse.urlparse(url).scheme not in ('http', 'https') or any(ch in url for ch in '",()\\'):
             return
         if xbmc.getCondVisibility('System.Platform.Android'):
             self.command = 'StartAndroidActivity("","android.intent.action.VIEW","","%s")' % url
             self.finish()
         else:
-            xbmcgui.Dialog().ok(links[i]['site'], url)
+            xbmcgui.Dialog().ok(x['site'], url)
+
+    @staticmethod
+    def pick(heading, rows):
+        out = []
+        for kind, x in rows:
+            name, note, icon = {'addon': lambda: (x['name'], 'Search in this Kodi add-on', x['icon']),
+                                'link': lambda: (x['site'], 'Streaming service', x.get('icon') or 'DefaultNetwork.png'),
+                                'more': lambda: ('Other add-ons', 'Program and music add-ons', 'DefaultAddon.png')}[kind]()
+            li = xbmcgui.ListItem(name, note, offscreen=True)
+            li.setArt({'icon': icon, 'thumb': icon})
+            out.append(li)
+        return xbmcgui.Dialog().select(heading, out, useDetails=True)
 
     def do_trailer(self):
         t = self.media.get('trailer') or {}
@@ -696,5 +728,7 @@ def run():
     finally:
         home.clearProperty('lantern.open')
         del w
-    if cmd:
+    if callable(cmd):
+        cmd()
+    elif cmd:
         xbmc.executebuiltin(cmd)
