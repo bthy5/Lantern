@@ -19,6 +19,12 @@ names = [c[0] for c in smart.CATEGORIES]; assert len(set(names)) == len(names) a
 b = api.Api(H.DATA); assert [m['title']['english'][:4] for m in b.browse(1, ['Isekai', 'Comedy'])[0]] == ['KONO', 'That']
 assert 'secret' not in api.clean(H.M[0]['description'])
 b.build_index(wait=lambda s: False)
+# dubbed or not
+from resources.lib import dubs as DU
+DU.LIST = 'file://' + OUT + '/dubs.json'; json.dump({'dubbed': [m['idMal'] for m in H.M if m['id'] % 3] + list(range(90000, 91200)), 'incomplete': [5001]}, open(OUT + '/dubs.json', 'w'))
+db = DU.Dubs(H.DATA); assert db.state(H.M[0]) == '' and db.suits(H.M[0], 'dub') and db.refresh() and not db.refresh() and [db.state(m) for m in H.M[:3]] == ['dub', 'part', 'sub'] and db.state(dict(H.M[0], idMal=None)) == ''
+assert db.suits(H.M[1], 'dub') and not db.suits(H.M[2], 'dub') and db.suits(H.M[2], 'sub') and not db.refresh(time.time() + 90000)
+open(OUT + '/dubs.json', 'w').write('404'); assert not db.refresh(time.time() + 2e5) and len(db.dub) > 1000; ui.DUBS.load()        # keeps what it had
 # drive the real windows
 w = ui.MainWindow('lantern-main.xml'); w.onInit(); time.sleep(.4)
 def shot(n, f): H.draw(w, f, '%s/%s.jpg' % (OUT, n))
@@ -37,7 +43,7 @@ click(74, 0); assert len(w.items) == 5; w.getControl(50).pos = 2; shot('3-isekai
 # the filter panel: the page follows along
 ACT = lambda n: type('A', (), {'getId': lambda s: n})()
 def panel_(d):
-    K = [k for k, _, _ in d.kinds]; assert K == ['sort', 'cats', 'type', 'status', 'length', 'year', 'score', 'unseen'] and d.kind == 'sort' and d.foc == 410
+    K = [k for k, _, _ in d.kinds]; assert K == ['sort', 'cats', 'voice', 'type', 'status', 'length', 'year', 'score', 'unseen'] and d.kind == 'sort' and d.foc == 410
     def to(k): d.foc = 410; d.getControl(410).pos = K.index(k); d.onAction(ACT(4)); assert d.kind == k; return [i.label for i in d.getControl(411).items]
     def tick(i): d.foc = 411; d.getControl(411).pos = i; d.onClick(411)
     opts = to('cats'); assert d.getControl(411).items[d.getControl(411).pos].label == 'Isekai'; tick(opts.index('Comedy'))
@@ -63,7 +69,7 @@ click(9000, R['calendar']); assert w.items; shot('5-calendar', 50); click(73, 1)
 click(9000, R['search'])
 for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
 time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
-def sp(d): d.getControl(410).pos = 2; d.onAction(ACT(4)); d.onClick(410); d.getControl(411).pos = 1; d.onClick(411); assert not w.results and d.getProperty('count') == 'Nothing fits'
+def sp(d): d.getControl(410).pos = 3; d.onAction(ACT(4)); d.onClick(410); d.getControl(411).pos = 1; d.onClick(411); assert not w.results and d.getProperty('count') == 'Nothing fits'
 H.Win.script = sp; chip('filter'); H.Win.script = None; assert w.chips == ['filter', 'sort', ('type', 'MOVIE')]; chip(('type', 'MOVIE')); assert w.results
 click(76, 2); assert w.query == ''
 # opening the exact title from an add-on's results
@@ -589,6 +595,10 @@ assert episode(10, True)[0]['status'] == 'completed' and episode(3, status='comp
 AC.call = real_call
 # the background service, loaded
 import importlib.util; sp = importlib.util.spec_from_file_location('service', H.ROOT + '/service.py'); SV = importlib.util.module_from_spec(sp); sp.loader.exec_module(SV)
+# only dubs, on every page until it is taken off
+api.Api._post = H.fake_post; w.alive = True; w.command = None; click(9000, R['season']); n_ = len(w.items); assert {i.p['dub'] for i in w.getControl(ui.VIEW_ID[w.view]).items} == {'Dub', 'Sub'} and 'Dubbed' in ui.meta_of(H.M[0]) and 'Sub only' in ui.meta_of(H.M[2])
+w.choice.pick('voice', 'dub'); w.filtered(); time.sleep(.4); assert 0 < len(w.items) < n_ and ('voice', 'dub') in w.chips and all(m['id'] % 3 or m['id'] == 2 for m in w.items)
+click(9000, R['home']); assert ('voice', 'dub') in w.chips and not w.narrowed(); click(9000, R['mylist']); assert ('voice', 'dub') not in w.chips; click(9000, R['season']); chip(('voice', 'dub')); assert len(w.items) == n_ and not w.store.d['voice']
 # Surprise me
 FO = ui.foryou; ids_ = {FO.surprise([(H.M[6], 98), (H.M[2], 90)], H.M, [(H.M[0], E_('done')), (H.M[2], E_('now', 0, 1))], pick=lambda: n / 40.0)['id'] for n in range(40)}; assert 7 in ids_ and not {1, 2, 3, 4} & ids_
 assert len(ids_) > 4, ids_        # mostly the picks, no second seasons

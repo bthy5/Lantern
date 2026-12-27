@@ -10,6 +10,7 @@ import xbmcvfs
 
 from resources.lib import accounts
 from resources.lib import api as api_mod
+from resources.lib import dubs
 from resources.lib import foryou
 from resources.lib import home
 from resources.lib import lists
@@ -81,6 +82,7 @@ def announce(folder, api, last, now):
 
 
 def upkeep(api, last):
+    attempt('Dubs', lambda: dubs.Dubs(base()).refresh())
     if api.index_stale():
         attempt('Titles', lambda: api.build_index(wait=xbmc.Monitor().waitForAbort))
     folder = mine()

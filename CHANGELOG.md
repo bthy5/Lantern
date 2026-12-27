@@ -1,5 +1,10 @@
 # Changes
 
+## 2.4.0
+
+- Every title shows whether it is dubbed in English or sub only, on its picture and in its details.
+- A Dub or sub filter. It stays on from page to page, and Surprise me and For you follow it.
+
 ## 2.3.0
 
 - Surprise me, on Home and For you, picks something for your mood and the time you have. It never picks a title on your lists, or another season of one.

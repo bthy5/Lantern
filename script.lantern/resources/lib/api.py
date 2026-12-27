@@ -77,8 +77,8 @@ class Api:
         p = self.gql(q, args, ttl)['Page']
         return [m for m in p['media'] if not smart.barred(m)], p['pageInfo']['hasNextPage']
 
-    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None, drop=()):
-        """One screenful of titles, without the ids in drop. Reads extra pages when that or mixed categories thin the results."""
+    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None, drop=(), only=None):
+        """One screenful of titles, without the ids in drop, and with only(title) true. Reads extra pages when that or mixed categories thin the results."""
         f = filters or {}
         a = {'sort': [sort], 'status': f.get('status'), 'format_in': list(f['type']) if f.get('type') else None}
         if f.get('score'):
@@ -103,9 +103,9 @@ class Api:
             else:
                 a['genre_in'] = [v for k, v in smart.CAT[lead][2] if k == smart.G]
         got, more = [], True
-        for _ in range(4):
+        for _ in range(8 if only else 4):
             media, more = self.page(page=page, adult=adult, **a)
-            got += [m for m in media if m['id'] not in drop and all(smart.in_category(m, c) for c in cats)]
+            got += [m for m in media if m['id'] not in drop and (not only or only(m)) and all(smart.in_category(m, c) for c in cats)]
             page += 1
             if len(got) >= 21 or not more:
                 break
