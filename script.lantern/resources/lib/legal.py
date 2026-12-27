@@ -3,7 +3,7 @@ tools/build_repo.py writes PRIVACY.md from this, so change it here."""
 import os
 
 VERSION = 1         # raise it when what is shared changes, and Lantern asks again
-SHORT = ('To show your lists, Lantern reads them from the services you connect, and keeps a copy on this device only. '
+SHORT = ('To show your lists, Lantern reads them from the services you connect, and keeps a copy only on the TV, box or phone Lantern runs on. '
          'If you sign in, it can also update them with what you watch. There are no ads and no tracking.')
 POLICY = [
     ('', ['In effect from 26 December 2026. Lantern is a free, open-source hobby project. This covers the Lantern app for Android, the Lantern add-on for Kodi and the Lantern helper site.']),
