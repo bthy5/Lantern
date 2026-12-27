@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Lantern helper</title>
+<style>body{background:#10191c;color:#f3eee3;font:17px/1.5 system-ui,sans-serif;margin:0 auto;padding:24px;max-width:480px}h1{font-size:24px}p{color:#a9b8b8}
+code{display:block;padding:13px;border-radius:10px;background:#1a272b;color:#ffb454;overflow-wrap:anywhere;user-select:all}</style></head>
+<body><h1>Lantern helper</h1><p id="state">Checking</p><code id="address"></code>
+<script>
+const say = t => document.getElementById('state').textContent = t;
+document.getElementById('address').textContent = location.origin;
+fetch('/api/mal').then(r => r.json()).then(d => say(d.ready
+  ? 'Ready. This is the address to give Lantern:'
+  : 'Almost there. Add MAL_CLIENT_ID under Settings > Environment Variables in Vercel, then redeploy. This will be the address:'))
+  .catch(() => say('The lookup is not answering yet. Try again in a minute.'));
+</script></body></html>

@@ -14,11 +14,17 @@ import urllib.parse
 
 FIELDS = [('anilist', 'AniList name'), ('kitsu', 'Kitsu name'), ('mal', 'MyAnimeList name'), ('malkey', 'MyAnimeList client ID')]
 FORM = '''<h1>Connect to Lantern</h1><p>Fill in only the ones you use. No passwords needed.</p>
-<form method="post" enctype="multipart/form-data">%(anilist)s%(kitsu)s<small>AniList and Kitsu lists must be public.</small>
-<label for="file">MyAnimeList</label><ol><li><a href="https://myanimelist.net/panel.php?go=export" target="_blank" rel="noreferrer">Open your MyAnimeList export page</a> and export your anime list.</li>
+<form method="post" enctype="multipart/form-data">%(anilist)s%(names)s<label for="file">MyAnimeList</label>%(steps)s
+<button>Send to TV</button></form>'''
+STEPS = '''<ol><li><a href="https://myanimelist.net/panel.php?go=export" target="_blank" rel="noreferrer">Open your MyAnimeList export page</a> and export your anime list.</li>
 <li>Come back here and choose the file it saved.</li></ol><input type="file" id="file" name="file">%(have)s
 <details><summary>Keep MyAnimeList updated automatically (advanced)</summary><small>Needs a public list and your own free client ID from
-<a href="https://myanimelist.net/apiconfig" target="_blank" rel="noreferrer">myanimelist.net/apiconfig</a>. Use the Client ID, not the secret.</small>%(mal)s%(malkey)s</details>
+<a href="https://myanimelist.net/apiconfig" target="_blank" rel="noreferrer">myanimelist.net/apiconfig</a>. Use the Client ID, not the secret.</small>%(mal)s%(malkey)s</details>'''
+# With the helper site a name is enough, and the file is only for private lists.
+BY_NAME = '''<h1>Connect to Lantern</h1><p>Type the names you use and leave the rest empty. No passwords needed.</p>
+<form method="post" enctype="multipart/form-data">%(mal)s%(anilist)s%(kitsu)s<small>Your lists must be public.</small>
+<details><summary>MyAnimeList list is private?</summary><ol><li><a href="https://myanimelist.net/panel.php?go=export" target="_blank" rel="noreferrer">Open your MyAnimeList export page</a> and export your anime list.</li>
+<li>Come back here and choose the file it saved.</li></ol><input type="file" id="file" name="file">%(have)s</details>
 <button>Send to TV</button></form>'''
 MOST = 12000000     # bytes
 PAGE = '''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -52,7 +58,7 @@ def tidy(field, value):
 
 
 class Page:
-    def __init__(self, address, current, save, have_file=False):
+    def __init__(self, address, current, save, have_file=False, by_name=False):
         """current: {field: value}. save(names, file bytes or None, forget the old file) returns a line to show,
         or raises ValueError with the reason it could not."""
         self.token, self.done = secrets.token_urlsafe(9), threading.Event()
@@ -84,7 +90,7 @@ class Page:
                     box = {k: '<label for="%s">%s</label><input id="%s" name="%s" value="%s" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">' % (
                         k, n, k, k, html.escape(current.get(k) or '', quote=True)) for k, n in FIELDS}
                     box['have'] = '<label class="tick"><input type="checkbox" name="forget" value="1">Remove the MyAnimeList file sent before</label>' if have_file else ''
-                    self.reply(FORM % box)
+                    self.reply(BY_NAME % box if by_name else FORM % dict(box, names=box['kitsu'] + '<small>AniList and Kitsu lists must be public.</small>', steps=STEPS % box))
 
             def do_POST(self):
                 size = self.headers.get('Content-Length') or ''
@@ -102,8 +108,8 @@ class Page:
                     note = save({k: tidy(k, form[k].decode('utf-8', 'replace')) for k, _ in FIELDS if k in form}, form.get('file') or None, 'forget' in form)
                 except ValueError as e:
                     return self.reply('<h1>That did not work</h1><p>%s</p><p><a href="/%s">Try again</a></p>' % (html.escape(str(e)), page.token), 400)
+                page.done.set()         # first, so the TV can't close in between
                 self.reply('<h1>Done</h1><p>%s</p><p>Your TV is loading your lists. You can close this page.</p>' % html.escape(note or ''))
-                page.done.set()
 
         for port in (8765, 0):
             try:

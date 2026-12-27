@@ -56,15 +56,15 @@ msgid "MyAnimeList name"
 msgstr ""
 
 msgctxt "#32013"
-msgid "Reads your MyAnimeList anime list. The list must be public, and MyAnimeList also needs the client ID below."
+msgid "Reads your MyAnimeList anime list. The list must be public. No password needed."
 msgstr ""
 
 msgctxt "#32014"
-msgid "MyAnimeList client ID"
+msgid "MyAnimeList client ID (optional)"
 msgstr ""
 
 msgctxt "#32015"
-msgid "Free from myanimelist.net/apiconfig, under Create ID. Use the client ID, not the client secret or your password."
+msgid "Only if you want to use your own. Free from myanimelist.net/apiconfig, under Create ID. Use the client ID, not the client secret or your password."
 msgstr ""
 
 msgctxt "#32016"

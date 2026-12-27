@@ -21,13 +21,13 @@ Go to Add-ons > Install from repository > Lantern Repository > Look and feel > S
 
 Lantern checks for a new version each time it opens. You can turn that off in its settings.
 
-## Where to watch
+## Watch
 
-Where to watch lists the streaming services for a title, its official site when AniList has one, and every video add-on installed in Kodi. Official sites open in a web browser, or Lantern can show the address to open on a phone. Other add-ons holds the program and music ones. Pick an add-on and Lantern opens its Search and types the title, going through New search as well where the add-on has one. If an add-on has no Search on its first screen, it opens at the start and Lantern fills in the title when you open a search there.
+Watch, on a title's page or when you hold OK on a title (where you can also add it to My list), lists the streaming services for a title, its official site when AniList has one, and every video add-on installed in Kodi. Official sites open in a web browser, or Lantern can show the address to open on a phone. Other add-ons holds the program and music ones. Pick an add-on and Lantern opens its Search and types the title, going through New search as well where the add-on has one. If an add-on has no Search on its first screen, it opens at the start and Lantern fills in the title when you open a search there.
 
 ## Watched and For you
 
-Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Connect accounts, in Watched and For you, shows a QR code: scan it with a phone on the same Wi-Fi to fill in your account names there. The page runs only while the code is on screen. Settings > Watch history has the same names. Lantern reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList works without a key: the phone page takes the file from MyAnimeList's own Export page, which you can send again whenever you like. To have it update by itself, add your own free client ID from myanimelist.net/apiconfig. MyAnimeList does not allow client IDs to be shared, so do not commit one here. Lantern never asks for a password and never changes those lists.
+Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Connect accounts, in Watched and For you, shows a QR code: scan it with a phone on the same Wi-Fi to fill in your account names there. The page runs only while the code is on screen. Settings > Watch history has the same names. Lantern reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList also connects by name once the owner has set up the [helper site](helper/README.md). Until then, and for private lists, the phone page takes the file from MyAnimeList's own Export page. MyAnimeList does not allow client IDs to be shared, so do not commit one here. Lantern never asks for a password and never changes those lists.
 
 For you ranks titles you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% what fans of your favourites suggest.
 

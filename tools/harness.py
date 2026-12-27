@@ -1,5 +1,5 @@
 """Fake Kodi + fake AniList: drives the real UI code, then draws the real window XML."""
-import sys, types, os, re, time, json, random, colorsys, shutil, tempfile
+import io, sys, types, os, re, time, json, random, colorsys, shutil, tempfile
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'script.lantern')
@@ -44,7 +44,9 @@ class Dlg:
         SHOWN[:] = [getattr(x, 'label', x) for x in o]; return DIALOG.pop(0)
     def multiselect(s, h, o, preselect=()): return DIALOG.pop(0)
     def ok(s, h, m): CMDS.append(('ok', h, m))
-    def notification(s, *a): raise AssertionError(a)
+    def notification(s, *a):
+        assert 'My list' in a[1], a
+        CMDS.append(a)
 class Prog:
     def create(s, *a): pass
     def update(s, *a): pass
@@ -72,7 +74,8 @@ def jsonrpc(q):
 x.getIPAddress = lambda: '192.168.1.23'
 x.Keyboard = lambda *a: None
 x.executeJSONRPC, x.Monitor, x.getInfoLabel = jsonrpc, Mon, lambda k: INFO.get(k, '')
-g = types.ModuleType('xbmcgui'); g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window, g.DialogProgress = LI, Win, Win, Dlg, Win, Prog
+g = types.ModuleType('xbmcgui'); g.NOTIFICATION_INFO = 'info'
+g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window, g.DialogProgress = LI, Win, Win, Dlg, Win, Prog
 a = types.ModuleType('xbmcaddon'); a.Addon = Add
 v = types.ModuleType('xbmcvfs'); v.translatePath = lambda p: p
 sys.modules.update(xbmc=x, xbmcgui=g, xbmcaddon=a, xbmcvfs=v)

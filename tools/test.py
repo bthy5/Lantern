@@ -35,6 +35,22 @@ click(9000, R['search'])
 for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
 time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
 H.DIALOG[:] = [2]; click(77, 1); assert not w.results; H.DIALOG[:] = [0]; click(77, 1); assert w.results
+# holding OK on a title
+MENU_ = type('A', (), {'getId': lambda s: 117})()
+def hold(section, cid, *choices):
+    H.Win.script = None; w.alive = True; w.command = None; H.CMDS.clear(); H.SHOWN.clear(); w.store.d.pop('last_addon', None)
+    if section: click(9000, R[section])
+    w.setFocusId(cid); H.DIALOG[:] = list(choices); w.onAction(MENU_); time.sleep(.2)
+hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Showcase', 'Poster grid', 'List with details'], H.SHOWN
+cid_ = ui.VIEW_ID[w.view]; hold('season', cid_, 0, 0); assert 'crunchyroll' in w.command and H.SHOWN[0] == 'Crunchyroll' and w.closed, (w.command, H.SHOWN)
+hold('season', cid_, 0, 1); H.MENU[:] = []; w.command(); assert H.SENT[-1][0] == ui.title_of(w.items[0])
+hold('season', cid_, 0, -1); assert w.command is None
+keep_ = dict(w.store.d['saved']); w.store.d['saved'].clear()
+hold('season', cid_, 1); id_ = str(w.items[0]['id']); assert id_ in w.store.d['saved'] and H.CMDS[-1][1].startswith('Added')
+hold('mylist', ui.VIEW_ID['grid'], 1); time.sleep(.3); assert H.SHOWN[1] == 'Remove from list' and not w.items and not w.store.d['saved']; w.store.d['saved'].update(keep_)
+hold('season', cid_, 4); assert w.view == 'list' and w.foc == 51; hold(None, 51, 3); assert w.view == 'grid'
+hold(None, 9000, -1); assert H.SHOWN[0] == 'Showcase'           # in the menu: just the views, as before
+click(9000, R['search']); w.set_query('death note'); time.sleep(1.4); hold(None, 71, -1); assert H.SHOWN == ['Watch', 'Add to my list']
 # official sites
 LINKS = [{'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INFO', 'language': 'Japanese', 'isDisabled': False},
               {'site': 'Official Site', 'url': 'https://gone.example/', 'type': 'INFO', 'language': None, 'isDisabled': True},
@@ -57,6 +73,8 @@ except ImportError: print('no decoder here: QR codes not checked')
 try: qr.matrix('h' * 54); assert 0
 except ValueError: pass
 # the phone page
+from resources.lib import lists as LS
+real_helper, LS.helper_address = LS.helper_address, lambda folder: ''
 import urllib.request as UR, urllib.error, urllib.parse as UP
 def ask(url, data=None):
     try:
@@ -75,6 +93,8 @@ assert ask(pg.url, b'anilist=x')[0] == 400 and not got_
 binary = bytes(range(256)) * 9 + b'\r\n--X\r\n\n\r'
 assert send(pg.url, {'anilist': b' https://anilist.co/user/Some%20One/animelist ', 'mal': b'me_2', 'malkey': b' ab12-', 'kitsu': b'', 'spoilers': b'true', 'file': binary})[0] == 200
 assert got_ == [({'anilist': 'Some One', 'mal': 'me_2', 'malkey': 'ab12', 'kitsu': ''}, binary, False)] and pg.done.is_set(), got_
+pg.close(); pg = phone.Page('127.0.0.1', {}, lambda *a: '', True, True); body2 = ask(pg.url)[1]; open(OUT + '/phone2.html', 'w').write(body2)
+assert body2.index('id="mal"') < body2.index('id="anilist"') and 'client ID' not in body2 and 'name="file"' in body2 and 'Remove the' in body2
 pg.close(); assert phone.local_address('192.168.1.5') == '192.168.1.5'
 XML_ = lambda rows: ('<?xml version="1.0" encoding="UTF-8" ?>\n<!-- made by MAL -->\n<myanimelist><myinfo><user_export_type>1</user_export_type></myinfo>%s</myanimelist>' % ''.join(
     '<anime><series_animedb_id>%s</series_animedb_id><series_title><![CDATA[A & B]]></series_title><my_watched_episodes>%s</my_watched_episodes><my_score>%s</my_score><my_status>%s</my_status></anime>' % r for r in rows)).encode()
@@ -93,7 +113,11 @@ def scan(d):
         assert send(here, {'anilist': b'', 'file': b'oops'})[0] == 400 and not d.page.done.is_set()
         assert 'Got 3 titles' in send(here, {'anilist': b'', 'file': ok_})[1]
     else: assert 'Remove the' in ask(here)[1] and send(here, {'forget': b'1', 'file': b''})[0] == 200
-def connect_with(what): ui.ConnectWindow.want = what; H.Win.script = scan; w.alive = True; w.getControl(73).pos = 0; w.onClick(73); time.sleep(1.5)
+def settle():       # until the list has finished loading
+    end = time.time() + 15; time.sleep(.3)
+    while w.getProperty('busy') and time.time() < end: time.sleep(.05)
+    time.sleep(.2)
+def connect_with(what): ui.ConnectWindow.want = what; H.Win.script = scan; w.alive = True; w.getControl(73).pos = 0; w.onClick(73); settle()
 H.Win.script = None; w.alive = True; click(9000, R['watched']); assert w.chips[0] == 'connect'; connect_with('name')
 assert H.SET['anilist'] == 'someone' and len(w.items) == 4 and not [f for f in os.listdir(H.DATA) if f.startswith('connect-')], w.items
 connect_with('file'); assert [(x[0]['id'], x[1]) for x in w.items] == [(5, 'Watched  90%'), (6, 'On hold')], w.items
@@ -141,7 +165,23 @@ assert not any('evil' in u for u in asked); n_ = len(asked); hist.refresh(acc); 
 def broken(url, headers=None): raise LS.urllib.error.HTTPError(url, 404, 'no', {}, None)
 LS.get_json = broken; hist.refresh(acc, now=time.time() + 9999); assert len(hist.problems) == 2 and len(hist.all()) == 3, hist.problems   # keeps what it had
 print(hist.problems); hist.refresh({}); assert not hist.all(); LS.get_json = real
-hist.refresh({'mal': ('me', '')}); assert 'client ID' in hist.problems[0]
+hist.refresh({'mal': ('me', '')}); assert 'not available' in hist.problems[0]
+# MyAnimeList by name through the helper site
+def web(url, headers=None):
+    assert url == 'https://h.example/api/mal?user=me' and not headers; return {'entries': [[5006, 'completed', 9, 24], [5009, 'odd', 0, 0], [5010, 'watching', 0, 3]]}
+LS.get_json = web; hist.refresh({'mal': ('me', 'https://h.example')}); assert {m['id']: (e['status'], e['score'], e['progress']) for m, e in hist.all()} == {7: ('done', 90, 24), 11: ('now', 0, 3)}, hist.problems
+LS.get_json = real
+class Net:
+    text, calls = b'', 0
+    def open(s, req, timeout=0):
+        s.calls += 1
+        if s.text is None: raise OSError('offline')
+        return H.io.BytesIO(s.text)
+net, box_ = Net(), H.tempfile.mkdtemp(); old_open, LS.urllib.request.urlopen = LS.urllib.request.urlopen, net.open; t0 = 1e9
+assert real_helper(box_, t0) == '' and real_helper(box_, t0 + 60) == '' and net.calls == 1
+net.text = b'https://lantern-helper.vercel.app/\n'; assert real_helper(box_, t0 + 700) == real_helper(box_, t0 + 9000) == 'https://lantern-helper.vercel.app' and net.calls == 2
+net.text = None; assert real_helper(box_, t0 + 200000) == 'https://lantern-helper.vercel.app'       # offline: keeps the last one
+net.text = b'http://plain.example'; assert real_helper(box_, t0 + 200000) == ''; LS.urllib.request.urlopen = old_open
 H.SET['anilist'] = ''; w.store.d['saved'].update(saved_db)
 # voice search
 V = ui.voice

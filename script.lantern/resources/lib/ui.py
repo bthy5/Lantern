@@ -153,6 +153,65 @@ def find_in_library(m):
     return 'ActivateWindow(Videos,videodb://tvshows/titles/%d/,return)' % best[1]['tvshowid']
 
 
+def watch(media, store):
+    """Streaming services for this title, then every video add-on installed in Kodi.
+    Returns what to run once Lantern has closed, or None."""
+    every = [l for l in media.get('externalLinks') or [] if l.get('url') and not l.get('isDisabled')]
+    links = [l for l in every if l.get('type') == 'STREAMING']
+    official = [l for l in every if l.get('type') != 'STREAMING' and (l.get('site') or '').lower() == 'official site']
+    found = addons.installed()
+    last = store.d.get('last_addon')
+    found.sort(key=lambda a: a['id'] != last)      # the one used last goes first
+    rows = [('addon', a) for a in found if a['id'] == last] + [('link', l) for l in links] + [('official', l) for l in official]
+    rows += [('addon', a) for a in found if a['id'] != last] + [('more', None)]
+    i = pick('Watch', rows)
+    if i < 0:
+        return None
+    if rows[i][0] == 'more':
+        known = {a['id'] for a in found}
+        rows = [('addon', a) for a in addons.installed(('executable', 'audio')) if a['id'] not in known]
+        if not rows:
+            xbmcgui.Dialog().ok('Other add-ons', 'Kodi has no other add-ons that can be opened.')
+            return None
+        i = pick('Other add-ons', rows)
+        if i < 0:
+            return None
+    kind, x = rows[i]
+    if kind == 'addon':
+        store.d['last_addon'] = x['id']
+        store.save()
+        title, movie = title_of(media), media.get('format') == 'MOVIE'
+        return lambda: addons.send(x, title, movie)
+    url = x['url']
+    if kind == 'official':      # needs a web browser, which many TVs do not have
+        i = xbmcgui.Dialog().select('Official site', ['Open in a web browser', 'Show the address'])
+        if i < 0:
+            return None
+        if i == 1:
+            xbmcgui.Dialog().ok('Official site', url)
+            return None
+    if urllib.parse.urlparse(url).scheme not in ('http', 'https') or any(ch in url for ch in '",()\\'):
+        return None
+    if xbmc.getCondVisibility('System.Platform.Android'):
+        return 'StartAndroidActivity("","android.intent.action.VIEW","","%s")' % url
+    xbmcgui.Dialog().ok(x['site'], url)
+    return None
+
+
+def pick(heading, rows):
+    out = []
+    for kind, x in rows:
+        name, note, icon = {'addon': lambda: (x['name'], 'Search in this Kodi add-on', x['icon']),
+                            'link': lambda: (x['site'], 'Streaming service', x.get('icon') or 'DefaultNetwork.png'),
+                            'official': lambda: ('Official site' + (' (%s)' % x['language'] if x.get('language') else ''),
+                                                 urllib.parse.urlparse(x['url']).netloc, 'DefaultNetwork.png'),
+                            'more': lambda: ('Other add-ons', 'Program and music add-ons', 'DefaultAddon.png')}[kind]()
+        li = xbmcgui.ListItem(name, note, offscreen=True)
+        li.setArt({'icon': icon, 'thumb': icon})
+        out.append(li)
+    return xbmcgui.Dialog().select(heading, out, useDetails=True)
+
+
 class TitleWindow(xbmcgui.WindowXMLDialog):
     api = store = media = None
     command = None      # Kodi command, or a function, to run once every Lantern window is closed
@@ -184,7 +243,7 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         c = self.getControl(200)
         pos = max(0, c.getSelectedPosition())
         c.reset()
-        c.addItems([plain('My library'), plain('Where to watch'), plain('Trailer'), plain('Remove from list' if saved else 'Add to my list'),
+        c.addItems([plain('My library'), plain('Watch'), plain('Trailer'), plain('Remove from list' if saved else 'Add to my list'),
                     plain('Watched \u2713' if str(self.media['id']) in self.store.d['watched'] else 'Mark as watched')])
         c.selectItem(pos)
 
@@ -247,61 +306,9 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
                                 'Jellyfin, Emby or Plex add-on that syncs to the Kodi library, show up here.')
 
     def do_where(self):
-        """Streaming services for this title, then every video add-on installed in Kodi."""
-        every = [l for l in self.media.get('externalLinks') or [] if l.get('url') and not l.get('isDisabled')]
-        links = [l for l in every if l.get('type') == 'STREAMING']
-        official = [l for l in every if l.get('type') != 'STREAMING' and (l.get('site') or '').lower() == 'official site']
-        found = addons.installed()
-        last = self.store.d.get('last_addon')
-        found.sort(key=lambda a: a['id'] != last)      # the one used last goes first
-        rows = [('addon', a) for a in found if a['id'] == last] + [('link', l) for l in links] + [('official', l) for l in official]
-        rows += [('addon', a) for a in found if a['id'] != last] + [('more', None)]
-        i = self.pick('Where to watch', rows)
-        if i < 0:
-            return
-        if rows[i][0] == 'more':
-            known = {a['id'] for a in found}
-            rows = [('addon', a) for a in addons.installed(('executable', 'audio')) if a['id'] not in known]
-            if not rows:
-                return xbmcgui.Dialog().ok('Other add-ons', 'Kodi has no other add-ons that can be opened.')
-            i = self.pick('Other add-ons', rows)
-            if i < 0:
-                return
-        kind, x = rows[i]
-        if kind == 'addon':
-            self.store.d['last_addon'] = x['id']
-            self.store.save()
-            title, movie = title_of(self.media), self.media.get('format') == 'MOVIE'
-            self.command = lambda: addons.send(x, title, movie)
-            return self.finish()
-        url = x['url']
-        if kind == 'official':      # needs a web browser, which many TVs do not have
-            i = xbmcgui.Dialog().select('Official site', ['Open in a web browser', 'Show the address'])
-            if i < 0:
-                return
-            if i == 1:
-                return xbmcgui.Dialog().ok('Official site', url)
-        if urllib.parse.urlparse(url).scheme not in ('http', 'https') or any(ch in url for ch in '",()\\'):
-            return
-        if xbmc.getCondVisibility('System.Platform.Android'):
-            self.command = 'StartAndroidActivity("","android.intent.action.VIEW","","%s")' % url
+        self.command = watch(self.media, self.store)
+        if self.command:
             self.finish()
-        else:
-            xbmcgui.Dialog().ok(x['site'], url)
-
-    @staticmethod
-    def pick(heading, rows):
-        out = []
-        for kind, x in rows:
-            name, note, icon = {'addon': lambda: (x['name'], 'Search in this Kodi add-on', x['icon']),
-                                'link': lambda: (x['site'], 'Streaming service', x.get('icon') or 'DefaultNetwork.png'),
-                                'official': lambda: ('Official site' + (' (%s)' % x['language'] if x.get('language') else ''),
-                                                     urllib.parse.urlparse(x['url']).netloc, 'DefaultNetwork.png'),
-                                'more': lambda: ('Other add-ons', 'Program and music add-ons', 'DefaultAddon.png')}[kind]()
-            li = xbmcgui.ListItem(name, note, offscreen=True)
-            li.setArt({'icon': icon, 'thumb': icon})
-            out.append(li)
-        return xbmcgui.Dialog().select(heading, out, useDetails=True)
 
     def do_trailer(self):
         t = self.media.get('trailer') or {}
@@ -398,7 +405,7 @@ def connect():
         for k, v in names.items():
             ADDON.setSetting(k, v)
         return note
-    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE))
+    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE), bool(lists.helper_address(DATA)))
     code = os.path.join(DATA, 'connect-%s.png' % page.token)      # a new name each time, because Kodi keeps old pictures
     try:
         os.makedirs(DATA, exist_ok=True)
@@ -647,7 +654,9 @@ class MainWindow(xbmcgui.WindowXML):
 
     def seen(self):
         """Everything on the person's lists, read again if it is over an hour old."""
-        accounts = {s: (ADDON.getSetting(s).strip(), ADDON.getSetting('malkey').strip() if s == 'mal' else '') for s in ('anilist', 'mal', 'kitsu')}
+        accounts = {s: (ADDON.getSetting(s).strip(), '') for s in ('anilist', 'mal', 'kitsu')}
+        if accounts['mal'][0]:
+            accounts['mal'] = (accounts['mal'][0], ADDON.getSetting('malkey').strip() or lists.helper_address(DATA))
         accounts['malfile'] = (str(os.path.getmtime(MAL_FILE)) if os.path.exists(MAL_FILE) else '', MAL_FILE)
         self.history.refresh(accounts)
         for p in self.history.problems:
@@ -695,7 +704,11 @@ class MainWindow(xbmcgui.WindowXML):
         if self.section in ('search', '') or (self.section == 'categories' and not self.cats):
             return
         i = xbmcgui.Dialog().select('View', [n for n, _ in VIEWS], preselect=[v for _, v in VIEWS].index(self.view))
-        if i < 0 or VIEWS[i][1] == self.view:
+        if i >= 0:
+            self.set_view(i)
+
+    def set_view(self, i):
+        if VIEWS[i][1] == self.view:
             return
         pos = max(0, self.getControl(VIEW_ID[self.view]).getSelectedPosition())
         self.store.d['views'][self.section] = VIEWS[i][1]
@@ -704,6 +717,41 @@ class MainWindow(xbmcgui.WindowXML):
         self.render(select=pos)
         if self.items:
             self.focus(VIEW_ID[self.view])
+
+    def hold_menu(self):
+        """Holding OK, or the menu key: Watch and My list for the title in focus, then the views."""
+        cid, media = self.getFocusId(), None
+        if cid in (50, 51, 52, 71):
+            pos, rows = self.getControl(cid).getSelectedPosition(), self.results if cid == 71 else self.items
+            media = self.entry(rows[pos])[0] if 0 <= pos < len(rows) else None
+        if not media:
+            return self.change_view()
+        views = [] if cid == 71 else VIEWS
+        saved = str(media['id']) in self.store.d['saved']
+        i = xbmcgui.Dialog().select(title_of(media), ['Watch', 'Remove from list' if saved else 'Add to my list'] + [n for n, _ in views])
+        if i > 1:
+            self.set_view(i - 2)
+        elif i == 1:
+            self.store.toggle(media)
+            if self.section == 'mylist':
+                self.reload(keep_focus=True)
+            else:
+                xbmcgui.Dialog().notification('Lantern', '%s: %s' % ('Removed from My list' if saved else 'Added to My list', title_of(media)), xbmcgui.NOTIFICATION_INFO, 2500)
+        elif i == 0:
+            self.watch_now(media)
+
+    def watch_now(self, media):
+        self.setProperty('busy', '1')
+        try:
+            media = dict(media, **self.api.detail(media['id']))     # streaming services and official site
+        except api_mod.ApiError as e:
+            log(str(e))         # the add-ons still work
+        finally:
+            self.setProperty('busy', '')
+        cmd = watch(media, self.store)
+        if cmd:
+            self.command = cmd
+            self.quit()
 
     # ----- search -----
     def fill_suggestions(self):
@@ -876,7 +924,7 @@ class MainWindow(xbmcgui.WindowXML):
             else:
                 self.quit()
         elif a == MENU:
-            self.change_view()
+            self.hold_menu()
 
     def quit(self):
         self.alive = False

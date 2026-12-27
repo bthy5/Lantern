@@ -7,6 +7,7 @@ import io
 import json
 import math
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -22,6 +23,29 @@ RANK = {DONE: 5, NOW: 4, PAUSED: 3, DROPPED: 2, PLANNED: 1}
 FRESH = 3600
 KITSU = 'https://kitsu.app/api/edge/'
 MAL = 'https://api.myanimelist.net/v2/'
+
+
+HELPER = 'https://raw.githubusercontent.com/bthy5/Lantern/main/helper-address.txt'
+
+
+def helper_address(folder, now=None):
+    """Address of the site that reads MyAnimeList lists by name, or an empty string. Asked for once a day."""
+    now, path, old = now or time.time(), os.path.join(folder, 'helper.json'), {}
+    try:
+        old = api_mod.read_json(path)
+        if 0 <= now - old['at'] < (86400 if old['url'] else 600):
+            return old['url']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    try:
+        with urllib.request.urlopen(urllib.request.Request(HELPER, headers={'User-Agent': 'Lantern-Kodi/1.0'}), timeout=5) as r:
+            text = r.read(500).decode('utf-8', 'replace').strip()
+    except (OSError, ValueError):
+        return old.get('url', '')
+    m = re.match(r'(https://[A-Za-z0-9.-]+)(?:/|$)', text)
+    url = m.group(1) if m else ''
+    api_mod.write_json(path, {'url': url, 'at': now})
+    return url
 
 
 def get_json(url, headers=None):
@@ -57,9 +81,13 @@ def read_anilist(api, name, key=''):
 
 
 def read_mal(api, name, key=''):
+    """key: the person's own client ID, or the address of Lantern's helper site, which has one."""
     if not key:
-        raise api_mod.ApiError('reading it by name needs a client ID. Choose Connect accounts to send your list as a file instead.')
+        raise api_mod.ApiError('reading it by name is not available right now. Choose Connect accounts to send your list as a file instead.')
     names = {'completed': DONE, 'watching': NOW, 'on_hold': PAUSED, 'dropped': DROPPED, 'plan_to_watch': PLANNED}
+    if key.startswith('https://'):
+        got = get_json(key + '/api/mal?' + urllib.parse.urlencode({'user': name}))
+        return {('mal', int(i)): entry(names[s], score * 10, seen) for i, s, score, seen in got['entries'] if s in names}, {}
     url = MAL + 'users/%s/animelist?fields=list_status&limit=500' % urllib.parse.quote(name, safe='')
     out = {}
     for page in pages(url, MAL, {'X-MAL-CLIENT-ID': key}, lambda p: (p.get('paging') or {}).get('next')):
@@ -221,7 +249,7 @@ def explain(e, name):
     if code == 404 or '404' in str(e):
         return 'no public list found for %s.' % name
     if code in (400, 401, 403) or '403' in str(e):
-        return 'the list is private, or the client ID is wrong.'
+        return 'the list is private. Make it public, or send it as a file from Connect accounts.'
     if code == 429:
         return 'busy. Try again in a few minutes.'
     return str(e) if isinstance(e, api_mod.ApiError) else "can't be read right now."
