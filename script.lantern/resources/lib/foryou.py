@@ -1,6 +1,7 @@
 """Works out For you and keeps the result on disk, so the page can open at once. Used by the window and by the
 background service. No Kodi imports: settings come in through get(name)."""
 import os
+import random
 import time
 
 from . import accounts
@@ -96,3 +97,43 @@ def prepare(folder, api, get, marked, log=lambda text: None):
     if rows:
         saved.write(rows, marked)
     return bool(rows)
+
+
+MOODS = [('Anything', '', ()), ('Make me laugh', 'Comedy', ('Comedy',)), ('Something exciting', 'Action and adventure', ('Action', 'Adventure', 'Super powers')),
+         ('Cozy and warm', 'Slice of life, found family', ('Slice of life', 'Cozy and healing', 'Found family')), ('Love', 'Romance', ('Romance',)),
+         ('Another world', 'Isekai and fantasy', ('Isekai', 'Fantasy', 'Reincarnation')), ('Dark and twisted', 'Thrillers, horror, mind games', ('Psychological', 'Thriller', 'Horror', 'Crime')),
+         ('Make me cry', 'Drama and tragedy', ('Tearjerkers', 'Drama'))]
+TIMES = [('Any length', '', None), ('One evening', 'A movie', 'movie'), ('A few evenings', 'Up to 13 episodes', (1, 13)), ('A couple of weeks', '14 to 26 episodes', (14, 26)), ('A long journey', 'Over 26 episodes', (27, 9999))]
+
+
+def series(m):
+    return {smart.split_season(smart.norm(n))[0] for n in smart.names(m)} - {''}
+
+
+def surprise(rows, pool, entries, cats=(), length=None, had=(), pick=None):
+    """One title the person has not seen, mostly from their own picks. rows: For you, [(media, match)]. had: ones shown already.
+    entries: everything on the person's lists. Neither those nor other seasons of them come up. Returns None when nothing fits."""
+    pick = pick or random.random
+    known, shows = {m['id'] for m, _ in entries}, set().union(*(series(m) for m, _ in entries))
+
+    def ok(m):
+        n = m.get('episodes') or 0
+        if m['id'] in known or m['id'] in had or smart.is_adult(m) or m.get('status') not in ('FINISHED', 'RELEASING') or m.get('format') in ('MUSIC', 'SPECIAL'):
+            return False
+        if max(smart.split_season(smart.norm(x))[1] or 1 for x in smart.names(m) or ['x']) > 1:
+            return False        # nobody wants to start with a second season
+        if series(m) & shows:
+            return False
+        if length and (m.get('format') != 'MOVIE' if length == 'movie' else m.get('format') == 'MOVIE' or not length[0] <= n <= length[1]):
+            return False
+        return not cats or any(smart.in_category(m, c) for c in cats)
+    bag = {m['id']: (m, (p / 100.0) ** 4) for m, p in rows if ok(m)}
+    for m in pool:
+        if m['id'] not in bag and (m.get('averageScore') or 0) >= 72 and ok(m):
+            bag[m['id']] = (dict(m, why='Viewers rate this %d%%.' % m['averageScore']), .12 if rows else (m['averageScore'] / 100.0) ** 4)
+    at = pick() * sum(w for _, w in bag.values())
+    for m, w in bag.values():
+        at -= w
+        if at <= 0:
+            return m
+    return None

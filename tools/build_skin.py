@@ -395,6 +395,21 @@ e += container('list', 300, 960, 826, 272, 62, 272, 62, pill(272, 0, 300), pill(
 write('lantern-connect.xml', e, 300, True)
 
 
+# ---------------- a year in numbers ----------------
+y = img(0, 0, 1920, 1080, 'white.png', BG) + img(0, 0, 1920, 1080, 'vignette.png', RAILBG)
+y += label(96, 60, 1100, 72, P('heading'), 'font45', TEXT, bold=True)
+y += container('list', 500, 96, 146, 1500, 62, 190, 62, pill(190, 0, 500, icon=False, align='center'), pill(190, 1, 500, icon=False, align='center'), nav(left=500, right=500, up=500, down=502), None, 'horizontal')
+for n, (k, t) in enumerate((('hours', 'hours'), ('episodes', 'episodes'), ('titles', 'titles'))):
+    y += img(96 + n * 272, 246, 252, 176, 'round.png', PANEL, 20) + label(120 + n * 272, 268, 210, 72, P(k), 'font45', GLOW, bold=True) + label(120 + n * 272, 350, 210, 44, t, 'font13', SOFT)
+y += label(96, 442, 800, 130, P('note'), 'font13', TEXT, wrap=True)
+y += label(980, 240, 800, 44, 'What you watched most', 'font13', TEXT, bold=True)
+bar = label(0, 0, 230, 46, '$INFO[ListItem.Label]', 'font12', SOFT) + img(240, 17, 470, 12, 'white.png', '20FFFFFF') + img(240, 17, 470, 12, LP('bar'), GLOW) + label(726, 0, 110, 46, LP('hours'), 'font12', TEXT, 'right')
+y += container('list', 501, 980, 292, 850, 276, 850, 46, bar, bar)
+y += label(96, 604, 800, 44, 'Your favorites', 'font13', TEXT, bold=True) + label(96, 664, 1000, 44, P('nobest'), 'font13', SOFT, vis=full('nobest', False))
+y += container('list', 502, 80, 652, 1824, 400, 228, 396, poster(196, 294, 0, 502), poster(196, 294, 1, 502), nav(left=502, right=502, up=500, down=502), None, 'horizontal')
+write('lantern-year.xml', y, 500, True)
+
+
 # ---------------- textures ----------------
 def rounded(w, h, r, name, s=4):
     im = Image.new('L', (w * s, h * s), 0)
@@ -574,6 +589,23 @@ ICONS = {
 }
 for n_, d_ in ICONS.items():
     icon(n_, d_, size=96 if n_.startswith('v-') else 64)
+
+
+def dice(p):
+    p.box(4, 4, 20, 20, 3.4)
+    for x, y in ((8.4, 8.4), (15.6, 8.4), (12, 12), (8.4, 15.6), (15.6, 15.6)):
+        p.oval(x, y, 1.1, True)
+
+
+MORE = {
+    'dice': dice,
+    'person': lambda p: (p.oval(12, 8, 4.2, True), p.shape(*[(12 + 8 * math.cos(math.radians(a)), 21 + 8 * math.sin(math.radians(a))) for a in range(180, 361, 6)])),
+    'smile': lambda p: (p.oval(12, 12, 9), p.oval(8.6, 9.6, 1.1, True), p.oval(15.4, 9.6, 1.1, True), p.arc(12, 12, 4.8, 20, 160)),
+    'bolt': lambda p: p.shape((13.6, 2.5), (5, 13.6), (11, 13.6), (9.8, 21.5), (19, 9.8), (12.6, 9.8)),
+    'drop': lambda p: (p.oval(12, 14.6, 6.4, True), p.shape((12, 2.6), (17.6, 11.6), (6.4, 11.6))),
+}
+for n_, d_ in MORE.items():
+    icon(n_, d_)
 
 
 def mic(size=64, s=4):

@@ -8,7 +8,7 @@ One place for everything anime: find what to watch next, keep a record of what y
 
 ## What it does
 
-**Finds your next anime.** For you ranks titles you have not seen by what you watch, how you rated it, what other viewers think, and what fans of your favourites suggest, and says why each one is there. Home adds the next seasons of shows you finished. There are also 48 categories you can mix, one panel for every filter, and a search that understands nicknames, typos and descriptions such as "sad romance movie" or "like Death Note".
+**Finds your next anime.** For you ranks titles you have not seen by what you watch, how you rated it, what other viewers think, and what fans of your favorites suggest, and says why each one is there. Home adds the next seasons of shows you finished. There are also 48 categories you can mix, Surprise me for when you cannot decide, one panel for every filter, and a search that understands nicknames, typos and descriptions such as "sad romance movie" or "like Death Note".
 
 **Keeps your watch history in one place.** Lantern reads your AniList, MyAnimeList and Kitsu lists into one history. It notes the episodes you play in any Kodi add-on, asks what you watched when you come back from a streaming app, and can update AniList and MyAnimeList for you.
 
@@ -43,7 +43,7 @@ Watch, on a title's page or when you hold OK on a title (where you can also add 
 
 Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Connect accounts, in Watched and For you, shows a QR code: scan it with a phone on the same Wi-Fi to fill in your account names there. The page runs only while the code is on screen. Settings > Watch history has the same names. Lantern reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList also connects by name once the owner has set up the [helper site](helper/README.md). Until then, and for private lists, the phone page takes the file from MyAnimeList's own Export page. MyAnimeList does not allow client IDs to be shared, so do not commit one here. Once the helper site has sign-in set up, the phone page also offers to sign in to AniList and MyAnimeList on their own pages. Then private lists work, and Mark as watched updates those accounts. Lantern never sees a password, keeps the access only on the device, and changes nothing else on those lists.
 
-For you ranks titles you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% what fans of your favourites suggest.
+For you ranks titles you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% what fans of your favorites suggest.
 
 The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
 
@@ -58,6 +58,18 @@ Watch goes straight to the add-on or app that worked for that show last time. Wa
 Crunchyroll, HIDIVE and other streaming apps do not tell Kodi what was watched in them. Lantern asks when you come back, and one press notes it.
 
 After signing in, episodes go to AniList and MyAnimeList too. Lantern looks at the list first and only ever moves it forward. Adult titles are never sent.
+
+## Surprise me
+
+On Home and For you. Say what you are in the mood for and how much time you have, and Lantern opens one title to try. Another one brings the next. Most come from For you, the rest are well rated by viewers. Titles on your lists, and other seasons of them, never come up.
+
+## Who is watching
+
+Settings > Who is watching adds people. Each has their own lists, history, picks, accounts and settings, and Lantern asks who it is when it opens. There is no lock between them.
+
+## Your year
+
+In Watched. Hours, episodes, titles, genres and favorites, by year or for all time. Years come from the finish dates on your lists and from what Lantern saw you play, so titles without a date count only under All time.
 
 ## Filters
 

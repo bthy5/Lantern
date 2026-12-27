@@ -46,6 +46,8 @@ class Dlg:
     def select(s, h, o, preselect=0, useDetails=False):
         SHOWN[:] = [getattr(x, 'label', x) for x in o]; return DIALOG.pop(0)
     def multiselect(s, h, o, preselect=()): return DIALOG.pop(0)
+    def input(s, h, d=''): return DIALOG.pop(0)
+    def yesno(s, h, m): return DIALOG.pop(0)
     def numeric(s, t, h, d=''): return str(DIALOG.pop(0))
     def ok(s, h, m): CMDS.append(('ok', h, m))
     def notification(s, *a):
@@ -57,7 +59,9 @@ def choose(heading, rows, pos=0, sub='', poster='', handler=None):
     while handler:
         i = DIALOG.pop(0)
         if i < 0: return -1
-        rows = handler(i); assert [r['label'] for r in rows]; ROWS[:] = rows
+        rows = handler(i)
+        if rows is None: return i
+        assert [r['label'] for r in rows]; ROWS[:] = rows
     return DIALOG.pop(0)
 class Prog:
     def create(s, *a): pass

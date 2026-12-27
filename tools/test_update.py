@@ -55,7 +55,7 @@ class Home:
     setProperty = lambda s, k, v: props.__setitem__(k, v)
     clearProperty = lambda s, k: props.pop(k, None)
 g.Window = Home
-ui.MainWindow = lambda *a: types.SimpleNamespace(doModal=lambda: opened.append(1), command=None, left=None)
+ui.MainWindow = lambda *a: types.SimpleNamespace(doModal=lambda: opened.append(1), command=None, left=None, restart=False)
 ui.update.run = lambda s: True; ui.run(); assert H.CMDS[-1] == 'RunScript(script.lantern)' and not opened and not props
 ui.update.run = lambda s: 1 / 0; ui.run(); assert opened == [1] and not props
 print('update checks passed')

@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0
+
+- Surprise me, on Home and For you, picks something for your mood and the time you have. It never picks a title on your lists, or another season of one.
+- Who is watching, in Settings: each person gets their own lists, history, picks, accounts and settings. With more than one person, Lantern asks when it opens.
+- Your year, in Watched: hours, episodes, genres and favorites, by year or for all time.
+
 ## 2.2.0
 
 - Home starts with Continue watching, New episodes, and Next seasons you have not seen.

@@ -145,13 +145,13 @@ w.alive = True; assert [n for _, n, _ in ui.RAIL] == ['Home', 'For you', 'This s
 views_ = dict(w.store.d['views']); w.store.d['views'].clear()
 click(9000, R['season']); assert w.view == 'grid'; w.store.d['views']['mylist'] = 'showcase'
 def settings(*a): H.DIALOG[:] = list(a) + [-1]; click(9001, 0)
-settings(0, 7); assert H.SET['view'] == '3' and w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views'] and w.foc == 9000
+settings(1, 7); assert H.SET['view'] == '3' and w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views'] and w.foc == 9000
 click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 4, 0); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
 click(9000, R['home']); settings(); assert w.view == 'showcase'        # nothing changed there: keep it
-settings(2, 6, 7, 8); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(2, 6, 7, 8)
-settings(1); assert H.SET['titles'] == '1' and w.getControl(52).items[0].label == 'Sousou no Frieren'; settings(1)
-H.PICK['view'] = '4'; settings(9); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
-settings(0, 0); assert H.SET['view'] == '0' and w.view == 'showcase'
+settings(3, 7, 8, 9); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(3, 7, 8, 9)
+settings(2); assert H.SET['titles'] == '1' and w.getControl(52).items[0].label == 'Sousou no Frieren'; settings(2)
+H.PICK['view'] = '4'; settings(10); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
+settings(1, 0); assert H.SET['view'] == '0' and w.view == 'showcase'
 w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
 # the pop-out menus themselves
 def sheet_(d):
@@ -163,7 +163,7 @@ click(9000, R['season']); w.setFocusId(ui.VIEW_ID[w.view]); w.getControl(ui.VIEW
 real('40-hold', 1, lambda: w.onAction(MENU_)); assert w.store.d['saved']; w.store.toggle(w.entry(w.items[0])[0])
 real('41-watch', 0, lambda: w.watch_now(H.M[4])); assert 'StartAndroid' in H.CMDS[-1]; w.alive, w.command = True, None
 real('42-view', 3, lambda: w.choose_view(True)); assert H.SET['view'] == '4'; H.SET['view'] = '0'
-real('43-settings', 6, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
+real('43-settings', 7, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
 real('44-rate', 0, lambda: ui.rate(H.M[4], w.store)); assert w.store.d['watched']['5']['score'] == 95; w.store.mark(H.M[4], None)
 real('45-season', 2, lambda: click(73, w.chips.index('season'))); assert w.when == -1
 # watched titles: marked in the corner, and hidden when asked
@@ -587,8 +587,39 @@ def episode(seen, done=False, **have):
 log_ = []; a1, a2 = episode(3); assert a1 == {'status': 'watching', 'num_watched_episodes': 3} and a2['variables'] == {'id': 5, 'status': 'CURRENT', 'seen': 3}, (a1, a2)
 assert episode(10, True)[0]['status'] == 'completed' and episode(3, status='completed', num_episodes_watched=10, progress=10) == [] and episode(3, status='watching', num_episodes_watched=5, progress=5) == []
 AC.call = real_call
-# the background service
+# the background service, loaded
 import importlib.util; sp = importlib.util.spec_from_file_location('service', H.ROOT + '/service.py'); SV = importlib.util.module_from_spec(sp); sp.loader.exec_module(SV)
+# Surprise me
+FO = ui.foryou; ids_ = {FO.surprise([(H.M[6], 98), (H.M[2], 90)], H.M, [(H.M[0], E_('done')), (H.M[2], E_('now', 0, 1))], pick=lambda: n / 40.0)['id'] for n in range(40)}; assert 7 in ids_ and not {1, 2, 3, 4} & ids_
+assert len(ids_) > 4, ids_        # mostly the picks, no second seasons
+assert FO.surprise([], H.M, [], ('Romance',), 'movie')['id'] in (15, 16) and FO.surprise([], H.M, [], (), (27, 9999))['id'] in (1, 10, 12) and FO.surprise([], H.M, [(H.M[14], E_('done')), (H.M[15], E_('planned'))], (), 'movie') is None
+api.Api._post = H.fake_post; w.alive = True; w.command = None; click(9000, R['home']); n_ = [0]; w.load_index()
+def sur(d):
+    n_[0] += 1; assert d.buttons[1] == 'again' and d.media.get('why'); H.draw(d, 200, OUT + '/56-surprise.jpg')
+    if n_[0] < 3: press(d, 'again')
+H.Win.script = sur; chip('surprise', 1, 0); H.Win.script = None; assert n_[0] == 3 and H.HEAD[1] == 'How much time do you have?' and not w.command
+chip('surprise', 4, 1); assert n_[0] == 3
+# a year in numbers
+YR = ui.year_mod; Y = time.localtime().tm_year; en_ = [(H.M[0], E_('done', 95, 28, '%d-03' % Y)), (H.M[1], E_('done', 80, 25, '%d-05' % (Y - 1))), (H.M[14], E_('done', 70, 1)), (H.M[4], E_('now', 0, 4)), (H.M[5], E_('planned'))]; lo_ = {'%d-03' % Y: {'5': 3}, '%d-11' % (Y - 1): {'5': 1}}
+t_ = YR.tally(en_, lo_, Y); assert (t_['episodes'], t_['titles'], t_['hours'], t_['busiest']) == (31, 2, 12, 'March') and t_['genres'][0][2] == 1 and [m['id'] for m in t_['best']] == [1], t_
+assert YR.years(en_, lo_) == [Y, Y - 1] and YR.tally(en_, lo_)['episodes'] == 58 and YR.usual(en_, lo_) == Y and YR.usual(en_[1:], {}) is None and YR.tally([], {})['hours'] == 0
+real_know = ui.MainWindow.know; ui.MainWindow.know = lambda s: setattr(s, 'entries', en_) or setattr(s, 'done', set()); PR.Progress(H.DATA).change(lambda d: d.update(log=lo_))
+click(9000, R['watched']); assert 'year' in w.chips
+def yr(d):
+    if not isinstance(d, ui.YearWindow): seen_t.append(d.media['id']); return
+    assert d.year == Y and d.getProperty('episodes') == '31'; H.draw(d, 500, OUT + '/57-year.jpg'); d.getControl(500).pos = 2; d.onClick(500); assert d.year is None and d.getProperty('heading') == 'All your anime' and d.getProperty('episodes') == '58'; H.draw(d, 502, OUT + '/58-year-all.jpg')
+    d.getControl(502).pos = 1; d.onClick(502)
+seen_t = []; H.Win.script = yr; chip('year'); H.Win.script = None; assert seen_t == [2]; ui.MainWindow.know = real_know; os.remove(H.DATA + '/progress.json')
+# more than one person
+PE = ui.people; assert PE.People(ui.BASE).now['name'] == 'Me' and ui.DATA == ui.BASE; w.store.mark(H.M[0], 90); H.SET.update(anilist='', kitsu='mykitsu', adult='true')
+w.know(); assert w.entry_of(H.M[0]); w.alive = True; H.DIALOG[:] = [0, 2, 'Sam', 1, 'Kai']; w.open_settings(); assert w.restart and not w.alive and ui.DATA != ui.BASE and H.SET['kitsu'] == '' and H.SET['adult'] == 'false', (w.restart, ui.DATA, H.DIALOG, H.SHOWN)
+assert PE.People(ui.BASE).d['list'][0]['name'] == 'Sam' and PE.People(ui.BASE).now['name'] == 'Kai' and not ui.Store().d['watched'] and SV.mine() == ui.DATA
+w2 = ui.MainWindow('lantern-main.xml'); w2.onInit(); time.sleep(.3); assert not w2.entries; w2.store.mark(H.M[4], 80); w2.know(); assert [m['id'] for m, _ in w2.entries] == [5]
+kai = PE.People(ui.BASE).d['now']; H.DIALOG[:] = [0]; ui.who_is_watching(); assert H.HEAD[0] == 'Who is watching?' and H.SHOWN == ['Sam', 'Kai'] and ui.DATA == ui.BASE and H.SET['kitsu'] == 'mykitsu' and H.SET['adult'] == 'true' and '1' in ui.Store().d['watched']
+H.DIALOG[:] = [-1]; ui.who_is_watching(); assert ui.DATA == ui.BASE; w2.close(); w2.alive = False; w.alive, w.restart = True, False
+H.DIALOG[:] = [4, 0, False, 4, 0, True, -1]; assert w.other_people() is False and len(PE.People(ui.BASE).d['list']) == 1 and not os.path.exists(H.DATA + '/people/' + kai); H.DIALOG[:] = []; ui.who_is_watching()
+H.SET.update(kitsu='', adult='false'); w.store = ui.Store(); w.store.d['watched'].clear(); w.store.save(); os.remove(H.DATA + '/people.json')
+# the background service
 H.SET['anilist'] = 'someone'; SV.prepare(H.DATA + '/', w.api); assert os.path.exists(H.DATA + '/foryou.json') and api.read_json(H.DATA + '/home.json')['cards']; H.SET['anilist'] = ''
 assert len(SV.pool()) >= 22; H.CMDS.clear(); SV.told(H.M[0], 3, False); assert H.CMDS[-1][1] == 'Episode 3 seen'
 for f_ in ('foryou.json', 'home.json', 'history.json'): os.path.exists(H.DATA + '/' + f_) and os.remove(H.DATA + '/' + f_)
