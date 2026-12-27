@@ -2,6 +2,7 @@
 const S = require('../lib/signin.js');
 
 module.exports = async (req, res) => {
+  if (S.cors(req, res)) return;
   if (req.method !== 'POST') return S.json(res, 405, { error: 'POST only' });
   let b;
   try { b = typeof req.body === 'string' ? JSON.parse(req.body) : req.body; } catch (e) { b = null; }

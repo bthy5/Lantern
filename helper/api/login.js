@@ -3,6 +3,7 @@ const S = require('../lib/signin.js');
 
 module.exports = async (req, res) => {
   const q = new URL(req.url, 'http://x').searchParams, service = q.get('service');
+  if (S.cors(req, res)) return;
   if (req.method !== 'GET') return S.json(res, 405, { error: 'GET only' });
   if (service === null) return S.json(res, 200, { mal: S.ready('mal'), anilist: S.ready('anilist') });
   if (!S.ready(service)) return S.page(res, 404, 'Signing in to that service is not set up yet.');

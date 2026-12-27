@@ -1,7 +1,8 @@
-// Lantern's screens. What they show comes from call() (lantern_app.py). LanternNative is the Android side.
+// Lantern's screens. What they show comes from call() (lantern_app.py). LanternNative is the Android side, or web/web.js in a browser.
 'use strict';
 (() => {
 const N = window.LanternNative, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
+const WEB = !!(N && N.web), DROID = !!N && !WEB;       // the browser version; the Android app
 const waiting = new Map();
 let ticket = 0;
 const call = (method, args = {}) => new Promise((yes, no) => {
@@ -30,7 +31,9 @@ const trouble = e => { console.error(e); toast(e.message); };
 
 // ---------- pieces ----------
 const meta = c => `<div class="meta dot">${[...c.meta, c.voice].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>`;
-const picture = (src, kind = '') => src ? `<img src="${esc(src)}" loading="lazy" decoding="async" alt="" class="${kind}" onload="this.classList.add('in')" onerror="this.remove()">` : '';
+const picture = src => src ? `<img src="${esc(src)}" loading="lazy" decoding="async" alt="" class="art-">` : '';
+document.addEventListener('load', e => { if (e.target.classList && e.target.classList.contains('art-')) e.target.classList.add('in'); }, true);
+document.addEventListener('error', e => { if (e.target.classList && e.target.classList.contains('art-')) e.target.remove(); }, true);
 const card = (c, wide, row = '') => `<button class="card${wide ? ' wide' : ''}" data-f data-id="${c.id}" data-kind="${row}" aria-label="${esc(c.name)}"><div class="pic">${picture(wide ? c.back || c.poster : TV ? c.poster : c.small)}
   ${c.dub ? `<span class="tag ${c.dub.toLowerCase()}">${c.dub}</span>` : ''}${c.watched && S.section !== 'watched' ? `<span class="mark">${ico('check')}</span>` : c.saved && S.section !== 'mylist' ? `<span class="mark">${ico('bookmarked')}</span>` : ''}
   ${wide ? `<div class="over"><div class="name">${esc(c.name)}</div><div class="badge ell">${esc(c.badge)}</div>${c.bar ? `<span class="bar"><i style="width:${c.bar * 100}%"></i></span>` : ''}</div>` : c.badge ? `<div class="over"><div class="badge ell">${esc(c.badge)}</div></div>` : ''}</div>
@@ -38,6 +41,7 @@ const card = (c, wide, row = '') => `<button class="card${wide ? ' wide' : ''}" 
 const cards = {};
 const note = list => { for (const c of list) cards[c.id] = c; return list; };
 const chip = (text, icon, act, on) => `<button class="chip${on ? ' on' : ''}" data-f data-act="${esc(act)}">${ico(icon)}${esc(text)}</button>`;
+const leaving = () => TV && !WEB ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`;
 const wait = '<div class="wait"><svg><use href="#i-lantern"/></svg></div>';
 const message = text => `<div class="msg">${ico('lantern')}${esc(text)}</div>`;
 
@@ -97,14 +101,15 @@ function menu(title, rows, { sub = '', img = '', pos = 0, handler } = {}) {
   });
 }
 const close = shut;
-/** Keeps one step of browser history for each layer, so that going back closes the top one. A layer that takes the place of another changes nothing. */
+/** Keeps one step of browser history for each layer, so that going back closes the top one. A layer that takes the place of another changes nothing.
+    In a browser there is one more for any page but Home. */
 let deep = 0, moving = false, due = 0;
 function level() {
-  if (TV || due) return;
+  if (TV && !WEB || due) return;
   due = setTimeout(() => {
     due = 0;
     if (moving) return;
-    const want = layers.children.length;
+    const want = layers.children.length + (WEB && S.section !== 'home' ? 1 : 0);
     for (; deep < want; deep++) history.pushState({}, '');
     if (deep > want) { moving = true; history.go(want - deep); deep = want; }
   }, 0);
@@ -114,6 +119,7 @@ addEventListener('popstate', () => {
   deep = Math.max(0, deep - 1);
   const l = layers.lastElementChild;
   if (l) shut(l);
+  else if (WEB && S.section !== 'home') go('home');
 });
 const ask = (c, sub, rows) => menu(c.name, rows, { sub, img: c.small || c.poster });
 function words(title, value = '', kind = 'text', { icon = '', note: about = '', holds = '', done = 'Save', most = 30 } = {}) {      // asks for a name or a number
@@ -131,7 +137,7 @@ function words(title, value = '', kind = 'text', { icon = '', note: about = '', 
 
 // ---------- the frame ----------
 function frame() {
-  $('#rail').innerHTML = `<div class="brand">${ico('lantern')}Lantern</div>` + RAIL.map(([k, n, i]) => `<button data-f data-go="${k}" class="${k === S.section ? 'on' : ''}">${ico(i)}${n}</button>`).join('') + `<button class="set" data-set>${ico('gear')}Settings</button><div class="hint"><span>${ico('gear')}Left: Settings</span><span>${ico('dots')}Hold OK: more</span></div>`;
+  $('#rail').innerHTML = `<div class="brand">${ico('lantern')}Lantern</div>` + RAIL.map(([k, n, i]) => `<button data-f data-go="${k}" class="${k === S.section ? 'on' : ''}">${ico(i)}${n}</button>`).join('') + `<button class="set" data-set>${ico('gear')}Settings</button><div class="hint">${WEB ? '' : `<span>${ico('gear')}Left: Settings</span>`}<span>${ico('dots')}${WEB ? 'Right-click: more' : 'Hold OK: more'}</span></div>`;
   $('#tabs').innerHTML = TABS.map(([k, n, i, all]) => `<button data-go="${k}" class="${all.includes(S.section) ? 'on' : ''}"><span>${ico(i)}</span>${n}</button>`).join('');
 }
 const title = () => S.section === 'categories' && S.choice.cats && S.choice.cats.length ? S.choice.cats.join('  +  ') : S.section === 'season' ? S.season || 'This season' : NAME[S.section];
@@ -162,6 +168,7 @@ function heading() {
 async function go(section, choice = {}, opts = {}) {
   const mine = ++turn;
   Object.assign(S, { section, choice, items: [], next: 0, rows: [], day: 0, when: 0, page: 1, told: null, days: null, season: '', busy: true, group: opts.keep ? S.group : '' });
+  if (WEB) level();
   app.className = `${TV ? 'tv' : 'phone'} ${section === 'search' ? 'searching' : ''} ${section === 'home' && TV ? 'home' : ''} size-${boot.settings.size}`;
   frame();
   heading();
@@ -398,7 +405,7 @@ async function open(id, { surprised } = {}) {
     $('.btns', l).innerHTML = btn('watch', watch, 'play', false, true) + (surprised ? btn('again', 'Another one', 'dice') : '') + (c.way && (c.way.site || c.way.kodi) ? btn('other', 'Elsewhere', 'puzzle') : '') + btn('save', c.saved ? 'In my list' : 'My list', c.saved ? 'bookmarked' : 'bookmark', c.saved) + btn('rate', c.watched ? 'Watched' : 'Mark watched', c.watched ? 'check' : 'eye', c.watched) + (!c.movie && !c.watched && c.full ? btn('seen', c.seen ? `Seen ${c.seen}` : 'Episodes', 'text') : '') + (c.trailer ? btn('trailer', 'Trailer', 'film') : '');
     if (TV && f) light($(`[data-do="${f}"]`, l) || $('.btn', l), true);
   };
-  l.innerHTML = `${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<div class="art" style="${TV ? `background-image:url('${esc(c.back || c.poster)}')` : both(c)}"></div><div class="sheet-in"><div class="${TV ? 'up' : ''}"><img class="cover" src="${esc(c.poster)}" alt=""><div><div class="words"></div><div class="btns"></div></div></div><div class="tabs">${['Watch order', 'More like this'].map((t, i) => `<button class="btn${i ? '' : ' on'}" data-f data-tab="${i}">${t}</button>`).join('')}</div><div class="line" data-row></div></div>`;
+  l.innerHTML = `${leaving()}<div class="art" style="${TV ? `background-image:url('${esc(c.back || c.poster)}')` : both(c)}"></div><div class="sheet-in"><div class="${TV ? 'up' : ''}"><img class="cover" src="${esc(c.poster)}" alt=""><div><div class="words"></div><div class="btns"></div></div></div><div class="tabs">${['Watch order', 'More like this'].map((t, i) => `<button class="btn${i ? '' : ' on'}" data-f data-tab="${i}">${t}</button>`).join('')}</div><div class="line" data-row></div></div>`;
   paint();
   if (TV) light($('.btn', l));
   const row = async n => {
@@ -491,6 +498,12 @@ async function watch(id, other) {
   if (i >= 0) return rows[i].go();
 }
 async function leave(c, site, url) {
+  if (WEB) {      // the new tab has to open right at the press. If the browser does not allow it, Lantern makes way
+    const opened = N.open(url, site);
+    if (site) await call('going', { id: c.id, site }).catch(() => 0);
+    if (!opened) { await N.saved(); location.href = url; }
+    return;
+  }
   if (site) await call('going', { id: c.id, site });
   const how = N ? N.open(url, site) : (window.open(url), 'browser');
   if (!how) toast(site ? `${site} could not be opened on this device` : 'Nothing on this device can open that');
@@ -548,7 +561,7 @@ async function yearPage(y = 'usual') {
   const l = layer('', 'page');
   const draw = () => {
     note(t.best);
-    l.innerHTML = `${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<h2>${t.year ? `Your ${t.year} in anime` : 'All your anime'}</h2><div class="chips" data-row>${t.years.map((x, i) => `<button class="chip${x === t.year ? ' on' : ''}" data-f data-y="${i}">${x || 'All time'}</button>`).join('')}</div>
+    l.innerHTML = `${leaving()}<h2>${t.year ? `Your ${t.year} in anime` : 'All your anime'}</h2><div class="chips" data-row>${t.years.map((x, i) => `<button class="chip${x === t.year ? ' on' : ''}" data-f data-y="${i}">${x || 'All time'}</button>`).join('')}</div>
       <div class="sum"><div><div class="bigs">${[['hour', t.hours], ['episode', t.episodes], ['title', t.titles]].map(([n, v]) => `<div class="big"><b class="num">${v.toLocaleString()}</b>${n}${v === 1 ? '' : 's'}</div>`).join('')}</div><div class="notes">${t.hours >= 48 ? `That is ${(t.hours / 24).toFixed(1)} days without a break.<br>` : ''}${t.busiest ? `Your busiest month was ${t.busiest}.` : ''}</div></div>
       <div><h3>What you watched most</h3>${t.genres.map(([g, m, p]) => `<div class="gen-row"><span>${esc(g)}</span><span class="bar"><i style="width:${p * 100}%"></i></span><span class="num">${Math.max(1, Math.round(m / 60))} h</span></div>`).join('') || '<div class="notes">Nothing yet.</div>'}</div></div>
       <h3>Your favorites</h3><div class="line" data-row>${t.best.map(c => card(c)).join('') || '<div class="msg" style="margin:0;text-align:left">Rate titles when you finish them, and your favorites show here.</div>'}</div>`;
@@ -576,12 +589,65 @@ async function persons() {
     if (j >= 0 && await menu(`Remove ${others[j].name}?`, [{ label: 'Keep them', icon: 'back' }, { label: 'Remove', icon: 'close' }], { sub: 'Their history, lists and accounts are deleted from this device. AniList and MyAnimeList keep what is there.' }) === 1) boot = await call('people', { act: 'remove', id: others[j].id });
   }
 }
+/** Accounts, in a browser: everything on one page, as there is no need for a second device. */
+async function accounts_(said = '') {
+  let p, changed = false;
+  const does = async (act, more = {}) => p = await call('connect', { act, ...more });
+  try { await does('look'); } catch (e) { return trouble(e); }
+  const l = layer('', 'page'), LABEL = { anilist: 'AniList', mal: 'MyAnimeList', kitsu: 'Kitsu' };
+  const draw = () => {
+    const first = !p.agreed, by = ['anilist', 'mal'].filter(k => !p.signed[k]);
+    l.innerHTML = `${leaving()}<div class="join"><h2>${first ? 'Before you connect' : 'Accounts'}</h2>${said ? `<p class="said">${esc(said)}</p>` : ''}` + (first
+      ? `<p>${esc(p.short)}</p><button class="btn main" data-f data-do="agree">Agree and continue</button><button class="btn" data-f data-do="policy">Read the privacy policy</button><p>Nothing is connected until you agree.</p>`
+      : `<p>Sign in on their own page. Lantern never sees your password, and what you watch is saved to your account.</p>
+        ${p.services.map(k => p.signed[k] ? `<div class="has"><span>${LABEL[k]}<b>${esc(p.signed[k])}</b></span><button class="btn" data-f data-do="out" data-k="${k}">Sign out</button></div>` : `<button class="btn main" data-f data-do="sign" data-k="${k}">Sign in with ${LABEL[k]}</button>`).join('') || '<p>Signing in is not available right now. You can still connect by name.</p>'}
+        <form><h3>${by.length ? 'Or read a public list by name' : 'Read a public list by name'}</h3>${[...by, 'kitsu'].map(k => `<label>${LABEL[k]} name<input name="${k}" value="${esc(p.names[k])}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100" data-f></label>`).join('')}
+        <button class="btn" data-f type="submit">Save names</button></form>`) + '</div>';
+    said = '';
+    if (TV) light($('.btn', l));
+  };
+  draw();
+  l.onclick = async e => {
+    if (e.target.closest('.leave')) return close(l);
+    const b = e.target.closest('[data-do]'), what = b && b.dataset.do;
+    if (!b) return;
+    try {
+      if (what === 'policy') return read('Privacy policy', 'privacy');
+      if (what === 'sign') { b.disabled = true; const { url } = await call('connect', { act: 'link', service: b.dataset.k, back: N.home }); await N.saved(); location.href = url; return; }
+      if (what === 'out') { await does('out', { service: b.dataset.k }); changed = true; }
+      if (what === 'agree') await does('agree');
+      draw();
+    } catch (x) { b.disabled = false; trouble(x); }
+  };
+  l.addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await does('names', { names: Object.fromEntries(new FormData(e.target)) }); changed = true; close(l); } catch (x) { trouble(x); }
+  });
+  await new Promise(yes => l.gone = yes);
+  if (changed) await relist();
+}
+async function relist(said = '') {
+  try {
+    boot = await call('boot');
+    if (!boot.connected.length) return go(S.section);
+    toast(`${said}Reading your lists`, 9000);
+    const got = await call('lists');
+    boot.connected = got.connected; toast(got.problems[0] || `${said}Your lists have ${got.titles} titles`, 6000); go(S.section);
+  } catch (e) { trouble(e); }
+}
+/** Back from AniList or MyAnimeList, with what they sent along. */
+async function signedIn(back) {
+  toast(back.declined ? 'Nothing was connected' : 'Signing in', 8000);
+  if (back.declined) return accounts_('Nothing was connected. You can try again.');
+  try { const r = await call('connect', { act: 'finish', sealed: back.signed }); await relist(`Signed in to ${r.label} as ${r.name}. `); } catch (e) { toast.off(); return accounts_(e.message); }
+}
 async function connect() {
+  if (WEB) return accounts_();
   let p;
   toast('Getting ready', 1500);
   try { p = await call('connect', { act: 'start' }); } catch (e) { return trouble(e); }
   if (p.error) return toast(p.error);
-  const l = layer(`${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<div class="scan">${TV ? `<img src="${p.qr}" alt="">` : ''}<div><h2>Connect accounts</h2>${TV ? '<ol><li><b>1</b>Put your phone on the same Wi-Fi as this device.</li><li><b>2</b>Scan the code with its camera and open the link.</li><li><b>3</b>Connect AniList, MyAnimeList or Kitsu there.</li></ol>' : '<p>Lantern opens a page in your browser where you connect AniList, MyAnimeList or Kitsu. Come back here when it says Done.</p>'}<p>Lantern never asks for your password.</p>${TV ? `<p>No camera? Type this address in the phone browser:<br><span class="url">${esc(p.url)}</span></p>` : ''}<div class="now"></div>${TV ? '' : `<button class="btn main" data-page>${ico('globe')}Open the page</button>`}<button class="btn" data-f data-shut>${TV ? 'Close' : 'Done'}</button></div></div>`, 'page');
+  const l = layer(`${leaving()}<div class="scan">${TV ? `<img src="${p.qr}" alt="">` : ''}<div><h2>Connect accounts</h2>${TV ? '<ol><li><b>1</b>Put your phone on the same Wi-Fi as this device.</li><li><b>2</b>Scan the code with its camera and open the link.</li><li><b>3</b>Connect AniList, MyAnimeList or Kitsu there.</li></ol>' : '<p>Lantern opens a page in your browser where you connect AniList, MyAnimeList or Kitsu. Come back here when it says Done.</p>'}<p>Lantern never asks for your password.</p>${TV ? `<p>No camera? Type this address in the phone browser:<br><span class="url">${esc(p.url)}</span></p>` : ''}<div class="now"></div>${TV ? '' : `<button class="btn main" data-page>${ico('globe')}Open the page</button>`}<button class="btn" data-f data-shut>${TV ? 'Close' : 'Done'}</button></div></div>`, 'page');
   if (TV) light($('[data-shut]', l));
   l.onclick = e => { if (e.target.closest('[data-page]')) N ? N.open(p.url, '') : window.open(p.url); if (e.target.closest('.leave,[data-shut]')) close(l); };
   let r = {};
@@ -625,7 +691,7 @@ async function match() {
 }
 async function read(name, what, text) {
   try { text = text || await call('legal', { what }); } catch (e) { return trouble(e); }
-  const l = layer(`${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<h2>${esc(name)}</h2><div class="read" data-f tabindex="0">${esc(text)}</div>`, 'page');
+  const l = layer(`${leaving()}<h2>${esc(name)}</h2><div class="read" data-f tabindex="0">${esc(text)}</div>`, 'page');
   l.onclick = e => { if (e.target.closest('.leave')) close(l); };
   if (TV) light($('.read', l));
   return l;
@@ -640,22 +706,23 @@ async function settings() {
     const all = [['people', 'Who is watching', 'person', 'Lists, picks and accounts for each person', boot.person.name], ['accounts', 'Accounts', 'link', c.join(', ') || 'Connect AniList, MyAnimeList or Kitsu', c.length ? `${c.length} connected` : ''],
       ['sync', 'Keep my lists matched', 'refresh', 'Copies what is new between AniList and MyAnimeList', left ? `${left} to go` : onoff('sync')],
       ['size', 'Pictures', 'tiles', 'How big titles are shown', SIZE.find(x => x[0] === get('size'))[1]], ['interface', 'Made for', TV ? 'tv' : 'phone', 'Remote control or touch', LOOK.find(x => x[0] === get('interface'))[1]], ['titles', 'Names in', 'text', 'As titles are shown and searched', get('titles') === '1' ? 'Romaji' : 'English'],
-      ['spoilers', 'Hide synopses', 'hide', 'Keeps stories free of spoilers', onoff('spoilers')], ['report', 'Update my accounts', 'send', 'With what you watch, once you have signed in', onoff('report')], ['alerts', 'New episode alerts', 'bell', 'For titles you follow', onoff('alerts')]];
-    if (N) all.push(['access', 'Notice episodes by itself', 'eye', N.canSee() ? 'Lantern can see what other apps play' : 'Lets Lantern see what Crunchyroll and others play', N.canSee() ? 'On' : 'Off']);
+      ['spoilers', 'Hide synopses', 'hide', 'Keeps stories free of spoilers', onoff('spoilers')], ['report', 'Update my accounts', 'send', 'With what you watch, once you have signed in', onoff('report')], ...(WEB ? [] : [['alerts', 'New episode alerts', 'bell', 'For titles you follow', onoff('alerts')]])];
+    if (DROID) all.push(['access', 'Notice episodes by itself', 'eye', N.canSee() ? 'Lantern can see what other apps play' : 'Lets Lantern see what Crunchyroll and others play', N.canSee() ? 'On' : 'Off']);
+    if (WEB && N.canKeep()) all.push(['keep', N.keepName, 'phone', N.keepNote, '']);
     if (N && N.hasKodi()) all.push(['kodi', 'Share with Kodi', 'kodi', 'Episodes seen there and here', onoff('kodi')]);
-    all.push(['adult', 'Adults-only category', 'lock', 'For viewers 18 and over', onoff('adult')], ['updates', 'Update by itself', 'refresh', 'Downloads new versions when they come out', onoff('updates')], ['check', 'Check for an update', 'refresh', `This is version ${boot.version}`, fresh_.got ? `${fresh_.got.version} is ready` : ''], ['privacy', 'Privacy policy', 'text', 'What stays here, and what is sent', ''], ['notices', 'Open-source licenses', 'text', 'For the software inside this app', '']);
+    all.push(['adult', 'Adults-only category', 'lock', 'For viewers 18 and over', onoff('adult')], ...(WEB ? [] : [['updates', 'Update by itself', 'refresh', 'Downloads new versions when they come out', onoff('updates')], ['check', 'Check for an update', 'refresh', `This is version ${boot.version}`, fresh_.got ? `${fresh_.got.version} is ready` : '']]), ['privacy', 'Privacy policy', 'text', 'What stays here, and what is sent', ''], ['notices', 'Open-source licenses', 'text', 'For the software inside this app', '']);
     keys = all.map(x => x[0]);
     return all.map(x => ({ label: x[1], icon: x[2], note: x[3], value: x[4] }));
   };
   await menu('Settings', rows(), {
     sub: 'Changes are saved as you make them', handler: async i => {
       const k = keys[i];
-      if (['people', 'accounts', 'access', 'privacy', 'notices', 'check'].includes(k) || k === 'sync' && get('sync') !== 'true') { leaveTo = k; return null; }
+      if (['people', 'accounts', 'access', 'privacy', 'notices', 'check', 'keep'].includes(k) || k === 'sync' && get('sync') !== 'true') { leaveTo = k; return null; }
       if (k === 'sync') { await call('match', { act: 'off' }); left = 0; }
       const v = k === 'size' ? cycle(k, SIZE) : k === 'interface' ? cycle(k, LOOK) : k === 'titles' ? (get(k) === '1' ? '0' : '1') : get(k) === 'true' ? 'false' : 'true';
       boot = { ...boot, ...await call('setting', { key: k, value: v }) };
       if (['size', 'titles', 'spoilers', 'adult', 'interface'].includes(k)) redo = true;
-      if (k === 'alerts' && v === 'true' && N) N.askAlerts();
+      if (k === 'alerts' && v === 'true' && DROID) N.askAlerts();
       return rows();
     }
   });
@@ -665,6 +732,7 @@ async function settings() {
   if (leaveTo === 'sync') return match();
   if (leaveTo === 'privacy' || leaveTo === 'notices') return read(leaveTo === 'privacy' ? 'Privacy policy' : 'Open-source licenses', leaveTo);
   if (leaveTo === 'access') return access();
+  if (leaveTo === 'keep') return N.keep(menu, toast);
   if (redo) { pick(); go(S.section, S.choice, { keep: true }); }
 }
 async function access() {
@@ -696,7 +764,7 @@ app.addEventListener('click', e => {
 });
 let held = false, press;
 const holdable = e => { const c = e.target.closest && e.target.closest('.card'); return c && c.dataset.id ? c : null; };
-document.addEventListener('contextmenu', e => { const c = holdable(e); if (c) { e.preventDefault(); if (!TV) { held = app.contains(c); hold(+c.dataset.id, c.dataset.kind); setTimeout(() => held = false, 700); } } });
+document.addEventListener('contextmenu', e => { const c = holdable(e); if (c) { e.preventDefault(); if (!TV || WEB) { held = app.contains(c); hold(+c.dataset.id, c.dataset.kind); setTimeout(() => held = false, 700); } } });
 
 function light(el, still) {
   if (!el) return;
@@ -775,7 +843,7 @@ function key(name, down, many) {
   return true;
 }
 window.__key = key;
-if (!N) {
+if (!DROID) {
   const K = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', m: 'menu' };
   addEventListener('keydown', e => { if (K[e.key] && !(e.target.tagName === 'INPUT' && e.key.length === 1) && key(K[e.key], true, e.repeat)) e.preventDefault(); });
   addEventListener('keyup', e => { if (K[e.key] && !(e.target.tagName === 'INPUT') && key(K[e.key], false)) e.preventDefault(); });
@@ -785,7 +853,7 @@ if (!N) {
 function pick() {
   const want = boot.settings.interface;
   TV = want === 'tv' || want !== 'phone' && (N ? N.isTv() : new URLSearchParams(location.search).get('as') === 'tv');
-  document.body.className = TV ? 'tv' : 'phone';
+  document.body.className = (TV ? 'tv' : 'phone') + (WEB ? ' web' : '');
   shape();
 }
 /** A phone on its side, or a tablet: everything above the titles goes on one line. Not while the keyboard is up, which also makes the screen low. */
@@ -802,7 +870,7 @@ async function upkeep() {
 /** New versions. Looks when Lantern opens or comes back, and now and then. What was found stays on offer until it is installed. */
 const fresh_ = { got: null, busy: false, at: 0, told: '' };
 async function update(asked) {
-  if (!N || fresh_.busy) return asked && toast('Already looking');
+  if (!DROID || fresh_.busy) return asked && toast('Already looking');
   if (!asked && (boot.settings.updates !== 'true' || Date.now() - fresh_.at < 10 * 60e3)) return offer();
   fresh_.busy = true; fresh_.at = Date.now();
   if (asked) toast('Looking for a new version');
@@ -836,6 +904,7 @@ const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.r
     history.replaceState({}, '');
     if (boot.people.length > 1) { shown(); const i = await menu('Who is watching?', boot.people.map(p => ({ label: p.name, icon: 'person' })), { pos: boot.people.findIndex(p => p.id === boot.person.id) }); if (i >= 0 && boot.people[i].id !== boot.person.id) boot = await call('people', { act: 'switch', id: boot.people[i].id }); pick(); }
     await go('home');
+    if (WEB && N.back) signedIn(N.back);
   } catch (e) { trouble(e); }
   shown();
   setTimeout(upkeep, 1500);
@@ -843,5 +912,20 @@ const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.r
   window.__resume();
   setInterval(() => document.hidden || (upkeep(), update()), 20 * 60e3);
 })();
-window.lantern = { go, open, act, light, search, connect, toast, ask: prompt_ };       // for Android and the checks
+if (WEB) {       // a mouse lights what it points at, as the remote does
+  let at = null;
+  document.addEventListener('mousemove', e => {
+    const el = TV && e.target.closest && e.target.closest('[data-f]'), f = document.activeElement;
+    if (!el || el === at && el === f || f && f.tagName === 'INPUT') return;
+    at = el;
+    el.focus({ preventScroll: true });
+    if (S.section === 'home' && el.dataset.id && body.contains(el)) hero(cards[el.dataset.id], el.dataset.id);
+    const k = el.closest('.filter');
+    if (k && el.dataset.kind !== undefined) el.closest('.layer').at(+el.dataset.kind);
+  }, { passive: true });
+  body.addEventListener('scroll', () => { if (TV && body.scrollTop + body.clientHeight > body.scrollHeight - 1200) nearEnd(); }, { passive: true });
+}
+window.__fresh = marks => { if (!layers.lastElementChild && !S.query && !S.busy) marks ? go(S.section, S.choice, { keep: true }) : S.section === 'home' ? freshHome(turn) : S.section === 'search' ? start() : 0; };     // the browser's core has finished its chores
+const relook = () => { if (!boot) return; const was = TV; TV = boot.settings.interface === 'tv' || boot.settings.interface !== 'phone' && N.isTv(); if (was === TV) return; layers.replaceChildren(); pick(); go(S.section, S.choice, { keep: true }); };
+window.lantern = { relook, tv: () => TV, call, go, open, act, light, search, connect, toast, ask: prompt_ };       // for Android and the checks
 })();

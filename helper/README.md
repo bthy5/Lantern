@@ -15,6 +15,10 @@ Only the owner of Lantern sets this up, once.
 2. On AniList, create a client at [anilist.co/settings/developer](https://anilist.co/settings/developer) with the same redirect URL.
 3. In Vercel, under Settings > Environment Variables, add `MAL_CLIENT_SECRET`, `ANILIST_CLIENT_ID` and `ANILIST_CLIENT_SECRET`, then redeploy.
 
-The site's front page shows which sign-ins are ready. With another address, use that one in both redirect URLs. Tokens are kept only on the person's own Kodi device.
+The site's front page shows which sign-ins are ready. With another address, use that one in both redirect URLs. Tokens are kept only on the person's own device.
+
+## The browser version
+
+MyAnimeList does not answer web pages, so Lantern in the browser asks it through `/api/relay`, with the person's own access. Only Lantern's page at `https://bthy5.github.io` may use it, and only for reading and updating that person's list. Nothing is stored or logged. If the page moves, change `WEB` in `lib/signin.js`.
 
 To stop using the helper, empty that file. Lantern goes back to asking for an export file.

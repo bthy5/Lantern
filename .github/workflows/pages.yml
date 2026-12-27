@@ -1,0 +1,48 @@
+# Builds the browser version from the same files as the app and the Kodi add-on, tries it in the engines of Chrome and of
+# Safari, and on main puts it on the gh-pages branch, which GitHub shows at https://bthy5.github.io/Lantern/
+name: Browser version
+on:
+  push:
+    branches: [main, site]
+    paths: ['web/**', 'app/src/main/assets/**', 'app/src/main/python/**', 'script.lantern/**', 'data/**', 'tools/build_site.py', 'tools/site_dev.py', 'tools/test_site.js', 'tools/app_dev.py', 'tools/app_fake.py', 'tools/harness.py', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: 'pages-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  site:
+    runs-on: ubuntu-24.04       # what the test browsers support
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v5
+        with: { node-version: '22' }
+      - name: Python for browsers
+        run: |
+          curl -fsSL -o /tmp/pyodide.tar.bz2 https://github.com/pyodide/pyodide/releases/download/0.27.7/pyodide-core-0.27.7.tar.bz2
+          echo "9bc8f127db6c590b191b9aee754022cb41b1a36c7bac233776c11c5ecb541be8  /tmp/pyodide.tar.bz2" | sha256sum -c
+          mkdir -p /tmp/engine && tar xjf /tmp/pyodide.tar.bz2 -C /tmp/engine
+      - name: Build
+        run: python3 -B tools/build_site.py /tmp/site /tmp/engine/pyodide
+      - name: Who answers web pages
+        # AniList, GitHub and Kitsu have to allow it. MyAnimeList does not, so Lantern asks it through the helper.
+        run: |
+          for u in 'https://graphql.anilist.co' 'https://raw.githubusercontent.com/bthy5/Lantern/main/helper-address.txt' 'https://kitsu.app/api/edge/users?filter%5Bslug%5D=kitsu' 'https://lantern-helper.vercel.app/api/login'; do
+            echo "$u: $(curl -s -m 20 -o /dev/null -D - -H 'Origin: https://bthy5.github.io' "$u" | tr -d '\r' | grep -iE '^(HTTP|access-control-allow-origin)' | tr '\n' ' ')"
+          done
+      - name: Try it in both
+        run: |
+          pip install -q pillow; mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --silent playwright@1.56 && npx playwright install --with-deps chromium webkit > /tmp/pw.log 2>&1 || { tail -20 /tmp/pw.log; exit 1; }
+          cd "$GITHUB_WORKSPACE"; export PLAYWRIGHT=/tmp/pw/node_modules/playwright; failed=0
+          for k in chromium webkit; do timeout 400 node tools/test_site.js /tmp/shots /tmp/engine/pyodide $k 2>&1 | tee /tmp/$k.log || true; grep -q "browser version passed in $k" /tmp/$k.log || { failed=1; echo "::error::$k: $(grep -v '^ ' /tmp/$k.log | tail -4 | tr '\n' ' ' | cut -c1-600)"; }; done; exit $failed
+      - name: Keep the pictures
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          mkdir -p /tmp/shots; cp /tmp/*.log /tmp/shots/ || true; cd /tmp/shots; git init -q -b site-test; git config user.name lantern-build; git config user.email actions@users.noreply.github.com
+          git add -A; git commit -qm "Pictures from the browsers"; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" site-test
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd /tmp/site; git init -q -b gh-pages; git config user.name lantern-build; git config user.email actions@users.noreply.github.com
+          git add -A; git commit -qm "Lantern in the browser, from ${GITHUB_SHA::7}"; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages

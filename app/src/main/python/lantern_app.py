@@ -162,37 +162,42 @@ class App:
             x['signed'] = x['service'] in signed
         return out + ([{'service': 'file', 'label': 'MyAnimeList file', 'name': '', 'signed': False}] if os.path.exists(foryou.mal_file(self.folder)) else [])
 
+    def chores(self):
+        """[(what, function)]: what brings everything up to date, in order."""
+        folder = self.folder
+
+        def catalog():
+            if self.api.catalog.refresh():
+                self.log('The catalog is here')
+
+        def titles():
+            if self.api.index_stale() and not getattr(self, 'building', False):
+                self.building = True
+
+                def build():
+                    try:
+                        self.api.build_index(wait=lambda s: time.sleep(s))
+                    except Exception as e:
+                        self.log('Titles: %s %s' % (type(e).__name__, e))
+                    self.building = False
+                    self.load_index()
+                background(build)
+        here = lambda fn: lambda: fn() if folder == self.folder else None       # unless someone else took over meanwhile
+        return [('Dubs', self.dubs.refresh), ('Tidying', self.api.tidy), ('Catalog', catalog), ('Titles', lambda: self.index.media or self.load_index()), ('Lists', self.seen),
+                ('Matching', here(lambda: match.keep(self.history, self.entries, self.d['saved'], folder, self.get, self.helper()))),
+                ('Sending', lambda: background(accounts.Accounts(folder, self.helper()).send_late)), ('Kodi', lambda: self.get('kodi') == 'true' and self.with_kodi()), ('Titles', titles),
+                ('Search', here(lambda: self.do_discover(True))), ('For you', here(lambda: foryou.prepare(folder, self.api, self.get, self.d['watched'], self.log)))]
+
+    def attempt(self, what, fn):
+        try:
+            return fn()
+        except Exception as e:
+            self.log('%s: %s %s' % (what, type(e).__name__, e))
+
     def do_upkeep(self):
         """Quietly brings everything up to date. Called when the app opens and now and then after."""
-        def attempt(what, fn):
-            try:
-                return fn()
-            except Exception as e:
-                self.log('%s: %s %s' % (what, type(e).__name__, e))
-        folder = self.folder
-        new = attempt('Dubs', self.dubs.refresh)
-        attempt('Tidying', self.api.tidy)
-        if attempt('Catalog', self.api.catalog.refresh):
-            self.log('The catalog is here')
-        if not self.index.media:
-            attempt('Titles', self.load_index)
-        attempt('Lists', self.seen)
-        attempt('Matching', lambda: match.keep(self.history, self.entries, self.d['saved'], folder, self.get, self.helper()))
-        background(accounts.Accounts(folder, self.helper()).send_late)
-        if self.get('kodi') == 'true':
-            attempt('Kodi', self.with_kodi)
-        if self.api.index_stale() and not getattr(self, 'building', False):
-            self.building = True
-
-            def build():
-                attempt('Titles', lambda: self.api.build_index(wait=lambda s: time.sleep(s)))
-                self.building = False
-                attempt('Titles', self.load_index)
-            background(build)
-        if folder == self.folder:
-            attempt('Search', lambda: self.do_discover(True))
-            attempt('For you', lambda: foryou.prepare(folder, self.api, self.get, self.d['watched'], self.log))
-        return {'dubs': bool(new)}
+        done = [self.attempt(what, fn) for what, fn in self.chores()]
+        return {'dubs': bool(done[0])}
 
     def load_index(self):
         self.index.add(self.api.load_index())

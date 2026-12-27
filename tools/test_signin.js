@@ -35,5 +35,23 @@ const back = 'http://192.168.1.23:8765/AbCdEf123_-x', link = (s, p = print, b = 
   }
   real.status = 200; assert.equal((await call(token, '/api/token', { method: 'POST', body: { service: 'mal', refresh: 'OLD' } })).json().access, 'A'); assert.equal(sent.grant_type, 'refresh_token');
   assert.equal((await call(token, '/api/token')).code, 405);
+  // the browser version: its own page may sign in and read answers, others may not
+  const relay = require('../helper/api/relay.js'), web = 'https://bthy5.github.io', T = 'tok.en_' + 'x'.repeat(40);
+  const page = await call(login, link('mal', print, web + '/Lantern/')); assert.equal(page.code, 302);
+  for (const b of [web + '/Lantern', web + '/Lantern/?x', web + '/Other/', 'http://bthy5.github.io/Lantern/', web + '.evil.example/Lantern/']) assert.equal((await call(login, link('mal', print, b))).code, 400, b);
+  const from = (fn, o, origin = web) => call(fn, '/api/x', { method: 'POST', ...o, headers: { ...(origin ? { origin } : {}) } });
+  assert.equal((await from(token, { method: 'OPTIONS' })).code, 204); assert.equal((await from(token, { method: 'OPTIONS' })).h['Access-Control-Allow-Origin'], web);
+  assert.equal((await from(token, { method: 'OPTIONS' }, 'https://evil.example')).h['Access-Control-Allow-Origin'], undefined);
+  let to; global.fetch = async (url, o) => { to = { url, ...o }; return { status: 200, text: async () => '{"name":"me"}' }; };
+  const mal = (path, method = 'GET', more = {}) => from(relay, { body: { service: 'mal', path, method, token: T, ...more } });
+  assert.equal((await mal('users/@me?fields=name')).json().name, 'me'); assert.equal(to.url, 'https://api.myanimelist.net/v2/users/@me?fields=name'); assert.equal(to.headers.Authorization, 'Bearer ' + T); assert.equal(to.redirect, 'error');
+  assert.equal((await mal('users/@me/animelist?offset=500&fields=list_status&limit=500')).code, 200); assert.equal((await mal('anime/21?fields=my_list_status')).code, 200);
+  assert.equal((await mal('anime/21/my_list_status', 'PATCH', { form: 'status=completed&num_watched_episodes=12' })).code, 200); assert.equal(to.body, 'status=completed&num_watched_episodes=12');
+  to = null;
+  for (const bad of [['users/other/animelist'], ['../v1/oauth2/token'], ['anime/21/my_list_status', 'DELETE'], ['anime/21/my_list_status', 'PATCH', { form: 'x=1' }], ['anime/21/my_list_status', 'PATCH'], ['https://evil.example/'], ['users/@me?fields=name', 'POST'], ['users/@me?fields=name', 'GET', { service: 'constructor' }]]) assert.equal((await mal(...bad)).code, 400, bad[0]);
+  assert.equal((await mal('users/@me?fields=name', 'GET', { token: 'a\nb' })).code, 401); assert.equal((await from(relay, { body: { service: 'mal', path: 'users/@me?fields=name', method: 'GET', token: T } }, '')).code, 403); assert.equal(to, null);
+  assert.equal((await from(relay, { body: { service: 'kitsu', path: 'users?filter%5Bslug%5D=ann', method: 'GET' } })).code, 200); assert.equal(to.headers.Authorization, undefined);
+  assert.equal((await from(relay, { body: { service: 'kitsu', path: 'library-entries?filter%5BuserId%5D=5&filter%5Bkind%5D=anime&include=anime%2Canime.mappings&page%5Blimit%5D=100', method: 'GET' } })).code, 200);
+  assert.equal((await from(relay, { body: { service: 'kitsu', path: 'users/5', method: 'PATCH' } })).code, 400);
   console.log('sign-in checks passed');
 })();

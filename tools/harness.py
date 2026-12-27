@@ -157,8 +157,11 @@ def fake_post(self, q, v, token=''):
 # ---------- drawing ----------
 FD = '/usr/share/fonts/opentype/inter/'
 SIZE = {'font10': 23, 'font12': 25, 'font13': 30, 'font37': 37, 'font45': 45}
-FONT = {k: ImageFont.truetype(FD + 'Inter-Regular.otf', n) for k, n in SIZE.items()}
-BOLD = {k: ImageFont.truetype(FD + 'Inter-SemiBold.otf', n) for k, n in SIZE.items()}
+def font(name, n):
+    try: return ImageFont.truetype(FD + name, n)
+    except OSError: return None     # only needed to draw Kodi's screens
+FONT = {k: font('Inter-Regular.otf', n) for k, n in SIZE.items()}
+BOLD = {k: font('Inter-SemiBold.otf', n) for k, n in SIZE.items()}
 MEDIA = ROOT + '/resources/skins/Default/media/'
 
 def art(key, w, h):

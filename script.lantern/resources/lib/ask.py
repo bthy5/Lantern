@@ -384,7 +384,7 @@ class Finder:
     def ideas(self, day=None):
         """Things to ask, from what the person likes. Others each day."""
         pick, out = random.Random('%s %s' % (day or time.strftime('%Y%j'), self.who)), []
-        short = lambda m: re.split(r':| - | Season| \(', smart.names(m)[0])[0].strip()
+        short = lambda m: re.split(r': | - | -|- | Season| \(', smart.names(m)[0])[0].strip()
         liked = [short(m) for m in self.liked[:14] if smart.names(m) and len(short(m)) < 26]
         pick.shuffle(liked)
         if len(liked) > 2:

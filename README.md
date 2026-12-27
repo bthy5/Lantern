@@ -1,6 +1,6 @@
 # Lantern
 
-One place for everything anime: find what to watch next, keep a record of what you have watched, and get to it in one press. It comes as an app for Android TV, Google TV and phones, and as an add-on for Kodi 20 or later.
+One place for everything anime: find what to watch next, keep a record of what you have watched, and get to it in one press. It comes as an app for Android TV, Google TV and phones, as an add-on for Kodi 20 or later, and [in the browser](https://bthy5.github.io/Lantern/) for iPhone, iPad and computers.
 
 <img src="docs/home.jpg" width="640" alt="Home on a TV, with Continue watching and New episodes"> <img src="docs/phone.jpg" width="200" alt="Home on a phone">
 
@@ -17,6 +17,17 @@ One place for everything anime: find what to watch next, keep a record of what y
 Title information and artwork come from AniList. Which titles there are comes from a catalog of over 20,000, kept on the device. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in an add-on you have installed.
 
 See [what has changed](CHANGELOG.md) in each version.
+
+## In the browser
+
+Open **[bthy5.github.io/Lantern](https://bthy5.github.io/Lantern/)**. There is nothing to install. You can look up titles, see what fits you, and keep track of what you have watched, as in the other versions. On a large screen it looks like the Kodi add-on, on a phone or tablet like the app, upright or on its side.
+
+- **Your history** is kept in that browser. Sign in to AniList or MyAnimeList under Settings > Accounts, and what you mark goes to your account too, and shows on your other devices.
+- **iPhone and iPad:** in Safari, press Share, then Add to Home Screen. Lantern then opens like an app. Safari can delete what a site keeps after a week without a visit, but leaves sites on the Home Screen alone. The one on the Home Screen starts fresh, so sign in there.
+- **On a computer** it works with a mouse or the arrow keys. Right-click a title, or hold Enter, for more. Chrome and Edge can install it from Settings.
+- **Watch** opens the streaming service, in its app where the phone has it. When you come back, Lantern asks what you watched. A page cannot see other apps or Kodi, so noticing episodes by itself, Kodi and new episode alerts are only in the other versions.
+
+It needs Safari 16.4, Chrome 111, Edge 111, Firefox 113 or later. The first visit downloads about 7 MB. After that it opens without a connection too, with what it has.
 
 ## Install
 
@@ -139,7 +150,7 @@ Settings has a switch for a Hentai category. It is off by default. These titles 
 
 ## Release a new version
 
-Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push to `main`. Kodi reads the new version from there. GitHub builds the app from the same version, tries it on a pretend phone and publishes it as a release, where the app finds it.
+Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push to `main`. Kodi reads the new version from there. GitHub builds the app from the same version, tries it on a pretend phone and publishes it as a release, where the app finds it. It also builds the browser version from the same files, tries it in the engines of Chrome and Safari, and puts it on the `gh-pages` branch. Settings > Pages has to show that branch. To try the browser version with made-up titles: `python3 tools/site_dev.py PYODIDE_FOLDER`.
 
 Publishing the app needs one thing set up once: a repository secret called `SIGNING_PASSWORD`, at least 20 characters, under Settings > Secrets and variables > Actions. The first build after that makes the signing key `app/lantern.p12`, locked with that password. Keep the password somewhere safe. Without it no update can be installed over the app people have.
 

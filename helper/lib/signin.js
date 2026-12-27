@@ -32,8 +32,20 @@ function unseal(text, kind) {
 const verifier = print => crypto.createHmac('sha256', key('mal')).update(print).digest('hex');
 const fingerprint = secret => crypto.createHash('sha256').update(String(secret)).digest('base64url');
 
-// Only a device on a home network can be sent the result.
-const HOME = /^http:\/\/(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}:\d{2,5}\/[A-Za-z0-9_-]{8,40}$/;
+// Only a device on a home network can be sent the result, or Lantern's own page on GitHub.
+const WEB = 'https://bthy5.github.io', WEB_PAGE = WEB + '/Lantern/';
+const LAN = /^http:\/\/(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}:\d{2,5}\/[A-Za-z0-9_-]{8,40}$/;
+const HOME = { test: back => back === WEB_PAGE || LAN.test(back) };
+/** Lets Lantern's page, and no other, read the answer. True if the browser was only asking whether it may. */
+function cors(req, res) {
+  res.setHeader('Vary', 'Origin');
+  if ((req.headers || {}).origin !== WEB) return false;
+  for (const [k, v] of Object.entries({ 'Access-Control-Allow-Origin': WEB, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Max-Age': '7200' })) res.setHeader(k, v);
+  if (req.method !== 'OPTIONS') return false;
+  res.statusCode = 204;
+  res.end();
+  return true;
+}
 // The address of this site as registered with the services. VERCEL_PROJECT_PRODUCTION_URL is set by Vercel.
 const callback = () => 'https://' + (env('PUBLIC_HOST') || env('VERCEL_PROJECT_PRODUCTION_URL') || 'lantern-helper.vercel.app') + '/api/callback';
 
@@ -47,4 +59,4 @@ const page = (res, code, text) => send(res, code, 'text/html', '<!DOCTYPE html><
   '<body style="background:#10191c;color:#f3eee3;font:17px/1.5 system-ui;padding:24px"><h1 style="font-size:24px">Lantern</h1><p>' + text + '</p>');
 const go = (res, url, cookie) => send(res, 302, 'text/html', '', { Location: url, ...(cookie ? { 'Set-Cookie': cookie } : {}) });
 
-module.exports = { SERVICES, env, ready, seal, unseal, verifier, fingerprint, HOME, callback, json, page, go };
+module.exports = { SERVICES, env, ready, seal, unseal, verifier, fingerprint, HOME, WEB, cors, callback, send, json, page, go };

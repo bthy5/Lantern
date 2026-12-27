@@ -1,5 +1,11 @@
 # Changes
 
+## 2.7.1
+
+- Lantern in the browser, for iPhone, iPad and computers: [bthy5.github.io/Lantern](https://bthy5.github.io/Lantern/). The same titles, picks, search and watch history, with the look of the Kodi add-on on a large screen and of the app on a phone, upright and on its side.
+- The privacy policy covers the browser version. Nothing changes for the app and the add-on.
+- Suggested searches no longer cut names such as Re:ZERO short.
+
 ## 2.7.0
 
 - A new search page. One box takes a title, a category or a description, such as "a guy writes names in a notebook", "like Naruto but shorter" or "sad movie from the 90s, dubbed", and shows what it understood. The letters on screen are gone; pressing the box opens the keyboard.

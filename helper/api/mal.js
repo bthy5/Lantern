@@ -1,9 +1,11 @@
 // Looks up one person's public MyAnimeList anime list for Lantern.
 // The client ID stays in this site's private settings (MAL_CLIENT_ID) and is never sent to anyone but MyAnimeList.
 // Nothing is stored, cached or logged here.
+const S = require('../lib/signin.js');
 const BASE = 'https://api.myanimelist.net/v2/';
 
 module.exports = async (req, res) => {
+  if (S.cors(req, res)) return;
   const id = (process.env.MAL_CLIENT_ID || '').trim();
   const reply = (code, body) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
