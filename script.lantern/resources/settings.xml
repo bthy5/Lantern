@@ -6,6 +6,7 @@
 <setting id="updates" type="boolean" label="32008"><level>0</level><default>true</default><control type="toggle"/></setting>
 <setting id="adult" type="boolean" label="32009" help="32010"><level>0</level><default>false</default><control type="toggle"/></setting>
 </group></category><category id="accounts" label="32011"><group id="1">
+<setting id="connect" type="action" label="32018" help="32019"><level>0</level><constraints><allowempty>true</allowempty></constraints><data>RunScript(script.lantern,connect)</data><control type="button" format="action"><close>true</close></control></setting>
 <setting id="anilist" type="string" label="32004" help="32005"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32004</heading></control></setting>
 <setting id="mal" type="string" label="32012" help="32013"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32012</heading></control></setting>
 <setting id="malkey" type="string" label="32014" help="32015"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32014</heading></control></setting>

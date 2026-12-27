@@ -46,6 +46,59 @@ assert site(0, 0) == 'StartAndroidActivity("","android.intent.action.VIEW","","h
 assert site(0, 1) is None and H.CMDS == [('ok', 'Official site', 'https://title.example/')]
 site(-1); assert [x for x in H.SHOWN if 'fficial' in x or 'Twitter' in x] == ['Official site (Japanese)'], H.SHOWN
 H.Win.script = None; w.alive = True
+# QR codes: read back with an independent decoder where there is one
+from resources.lib import qr, phone
+try:
+    import cv2
+    for t in ('http://192.168.1.23:8765/AbC-_123xyZ9', 'http://10.0.0.2:8765/aaaaaaaaaaaa', 'x', 'h' * 53):
+        qr.png(t, OUT + '/qr.png'); assert cv2.QRCodeDetector().detectAndDecode(cv2.imread(OUT + '/qr.png'))[0] == t, t
+    print('QR codes read back')
+except ImportError: print('no decoder here: QR codes not checked')
+try: qr.matrix('h' * 54); assert 0
+except ValueError: pass
+# the phone page
+import urllib.request as UR, urllib.error, urllib.parse as UP
+def ask(url, data=None):
+    try:
+        with UR.build_opener(UR.ProxyHandler({})).open(url, data, timeout=5) as r: return r.status, r.read().decode()
+    except urllib.error.HTTPError as e: return e.code, e.read().decode()
+import gzip, email.generator
+def multi(fields):
+    b = b''.join(b'--XX\r\nContent-Disposition: form-data; name="%s"%s\r\n\r\n%s\r\n' % (k.encode(), b'; filename="a.gz"\r\nContent-Type: application/octet-stream' if k == 'file' else b'', v) for k, v in fields.items())
+    return b + b'--XX--\r\n'
+def send(url, fields): return ask(UR.Request(url, headers={'Content-Type': 'multipart/form-data; boundary=XX'}), multi(fields))
+got_ = []; pg = phone.Page('127.0.0.1', {'anilist': '"><script>'}, lambda *a: got_.append(a)); root = pg.url.rsplit('/', 1)[0]
+assert ask(root + '/')[0] == ask(root + '/wrong')[0] == send(root + '/wrong', {'anilist': b'x'})[0] == 404 and not got_
+code_, body = ask(pg.url); assert code_ == 200 and '<script>' not in body and 'go=export' in body and 'Remove the' not in body
+open(OUT + '/phone.html', 'w').write(body.replace('&quot;&gt;&lt;script&gt;', ''))
+assert ask(pg.url, b'anilist=x')[0] == 400 and not got_
+binary = bytes(range(256)) * 9 + b'\r\n--X\r\n\n\r'
+assert send(pg.url, {'anilist': b' https://anilist.co/user/Some%20One/animelist ', 'mal': b'me_2', 'malkey': b' ab12-', 'kitsu': b'', 'spoilers': b'true', 'file': binary})[0] == 200
+assert got_ == [({'anilist': 'Some One', 'mal': 'me_2', 'malkey': 'ab12', 'kitsu': ''}, binary, False)] and pg.done.is_set(), got_
+pg.close(); assert phone.local_address('192.168.1.5') == '192.168.1.5'
+XML_ = lambda rows: ('<?xml version="1.0" encoding="UTF-8" ?>\n<!-- made by MAL -->\n<myanimelist><myinfo><user_export_type>1</user_export_type></myinfo>%s</myanimelist>' % ''.join(
+    '<anime><series_animedb_id>%s</series_animedb_id><series_title><![CDATA[A & B]]></series_title><my_watched_episodes>%s</my_watched_episodes><my_score>%s</my_score><my_status>%s</my_status></anime>' % r for r in rows)).encode()
+from resources.lib import lists as LS
+ok_ = gzip.compress(XML_([(5004, 10, 9, 'Completed'), (5005, 3, 0, 'On-Hold'), (5010, 0, 0, 'Plan to Watch'), ('', 1, 1, 'Completed')]))
+assert LS.parse_mal_export(ok_) == {5004: LS.entry('done', 90, 10), 5005: LS.entry('paused', 0, 3), 5010: LS.entry('planned')}
+for bad in (b'', b'hello', ok_[:60], XML_([]), b'<!DOCTYPE a [<!ENTITY b "c">]><myanimelist/>'):
+    try: LS.parse_mal_export(bad); assert 0, bad
+    except ValueError as e: assert 'MyAnimeList' in str(e) or 'anime list' in str(e)
+# the whole way round: open the code on the TV, send a name from the phone, the lists load
+def scan(d):
+    assert d.getProperty('address').startswith('http://192.168.1.23:'); H.draw(d, 300, OUT + '/10-connect.jpg')
+    here = d.getProperty('address').replace('192.168.1.23', '127.0.0.1')
+    if d.want == 'name': assert send(here, {'anilist': b'someone', 'file': b''})[0] == 200
+    elif d.want == 'file':
+        assert send(here, {'anilist': b'', 'file': b'oops'})[0] == 400 and not d.page.done.is_set()
+        assert 'Got 3 titles' in send(here, {'anilist': b'', 'file': ok_})[1]
+    else: assert 'Remove the' in ask(here)[1] and send(here, {'forget': b'1', 'file': b''})[0] == 200
+def connect_with(what): ui.ConnectWindow.want = what; H.Win.script = scan; w.alive = True; w.getControl(73).pos = 0; w.onClick(73); time.sleep(1.5)
+H.Win.script = None; w.alive = True; click(9000, R['watched']); assert w.chips[0] == 'connect'; connect_with('name')
+assert H.SET['anilist'] == 'someone' and len(w.items) == 4 and not [f for f in os.listdir(H.DATA) if f.startswith('connect-')], w.items
+connect_with('file'); assert [(x[0]['id'], x[1]) for x in w.items] == [(5, 'Watched  90%'), (6, 'On hold')], w.items
+connect_with('forget'); assert not w.items and not os.path.exists(ui.MAL_FILE)
+H.Win.script = lambda d: d.onClick(300); assert ui.connect() is False       # closed without scanning
 # watched and recommendations
 from resources.lib import lists as LS
 H.Win.script = None; w.alive = True; saved_db = dict(w.store.d['saved']); w.store.d['saved'].clear()

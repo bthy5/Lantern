@@ -74,3 +74,11 @@ msgstr ""
 msgctxt "#32017"
 msgid "Reads your Kitsu anime library. The library must be public. No password needed."
 msgstr ""
+
+msgctxt "#32018"
+msgid "Connect with your phone (QR code)"
+msgstr ""
+
+msgctxt "#32019"
+msgid "Shows a QR code. Scan it to fill in these names on your phone, on the same Wi-Fi."
+msgstr ""

@@ -200,6 +200,20 @@ d += label(560, 820, 800, 60, P('rowmessage'), 'font13', SOFT, 'center')
 open(os.path.join(XML, 'lantern-title.xml'), 'w').write(window(d, 200, True))
 
 
+# ---------------- connect with a phone ----------------
+e = img(0, 0, 1920, 1080, 'white.png', BG)
+e += img(180, 200, 660, 660, 'round.png', 'FFFFFFFF', 20) + img(200, 220, 620, 620, P('qr'), aspect='keep')
+e += label(920, 200, 860, 64, 'Connect accounts', 'font45', TEXT)
+e += label(920, 290, 860, 330, '1.  Put your phone on the same Wi-Fi as this device.[CR]2.  Scan the code with its camera and open the link.[CR]'
+           '3.  Add your AniList, MyAnimeList or Kitsu list and press Send to TV.[CR][CR]No password or key is needed.', 'font13', TEXT, wrap=True)
+e += label(920, 640, 860, 36, 'No camera? Type this address in the phone browser:', 'font12', SOFT)
+e += label(920, 680, 860, 44, P('address'), 'font13', TEXT)
+e += label(920, 740, 860, 44, P('status'), 'font13', GLOW)
+q = lambda f: pill(272, f, 300)
+e += container('list', 300, 920, 804, 272, 60, 272, 60, q(0), q(1), nav(left=300, right=300, up=300, down=300))
+open(os.path.join(XML, 'lantern-connect.xml'), 'w').write(window(e, 300, True))
+
+
 # ---------------- textures ----------------
 def rounded(w, h, r, name, s=4):
     im = Image.new('L', (w * s, h * s), 0)

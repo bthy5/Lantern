@@ -55,6 +55,7 @@ class Mon:
 class Add:
     def getAddonInfo(s, k): return ROOT if k == 'path' else DATA + '/'
     def getSetting(s, k): return SET[k]
+    def setSetting(s, k, v): SET[k] = v
     def openSettings(s): CMDS.append('settings')
 x = types.ModuleType('xbmc'); x.LOGINFO = 1; x.log = lambda m, l=0: print(m); x.sleep = lambda n: None
 x.getCondVisibility = lambda c: True; x.executebuiltin = CMDS.append
@@ -68,6 +69,7 @@ def jsonrpc(q):
     elif m == 'Input.SendText': SENT.append((p['text'], p['done'])); r = 'OK'
     else: r = {'tvshows': [{'title': 'Frieren: Beyond Journey\u2019s End', 'originaltitle': '', 'tvshowid': 7}]}
     return json.dumps({'result': r})
+x.getIPAddress = lambda: '192.168.1.23'
 x.Keyboard = lambda *a: None
 x.executeJSONRPC, x.Monitor, x.getInfoLabel = jsonrpc, Mon, lambda k: INFO.get(k, '')
 g = types.ModuleType('xbmcgui'); g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window, g.DialogProgress = LI, Win, Win, Dlg, Win, Prog
@@ -178,10 +180,10 @@ def draw(win, focus, path, items=None):
         elif k == 'image':
             t = e.find('texture'); src = val(t.text, li)
             if not src: return
-            if ':' in src:
+            if re.match(r'[pb]:\d', src):
                 p = art(src, w, h)
             else:
-                p = Image.open(MEDIA + src).convert('RGBA'); b = int(t.get('border') or 0)
+                p = Image.open(src if os.path.isabs(src) else MEDIA + src).convert('RGBA'); b = int(t.get('border') or 0)
                 if b:
                     b = min(b, w // 2, h // 2); q = Image.new('RGBA', (w, h)); W, H = p.size
                     X, Y, sx, sy = (0, b, w - b, w), (0, b, h - b, h), (0, b, W - b, W), (0, b, H - b, H)
@@ -205,7 +207,7 @@ def draw(win, focus, path, items=None):
                 L = [s]; y = (h - SIZE[e.findtext('font')] * 1.2) / 2
             else:
                 L, y = [], 0
-                for para in s.split('\n'):
+                for para in s.replace('[CR]', '\n').split('\n'):
                     cur = ''
                     for wd in para.split():
                         if F.getlength(cur + ' ' + wd) > w: L.append(cur); cur = wd

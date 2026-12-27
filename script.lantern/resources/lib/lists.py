@@ -2,6 +2,8 @@
 
 Only account names are used. No passwords are asked for or stored, and nothing is written to the accounts.
 No Kodi imports."""
+import gzip
+import io
 import json
 import math
 import os
@@ -9,6 +11,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
+import xml.etree.ElementTree as ET
 
 from . import api as api_mod
 from . import smart
@@ -54,7 +58,7 @@ def read_anilist(api, name, key=''):
 
 def read_mal(api, name, key=''):
     if not key:
-        raise api_mod.ApiError('add your MyAnimeList client ID in Settings.')
+        raise api_mod.ApiError('reading it by name needs a client ID. Choose Connect accounts to send your list as a file instead.')
     names = {'completed': DONE, 'watching': NOW, 'on_hold': PAUSED, 'dropped': DROPPED, 'plan_to_watch': PLANNED}
     url = MAL + 'users/%s/animelist?fields=list_status&limit=500' % urllib.parse.quote(name, safe='')
     out = {}
@@ -100,7 +104,33 @@ def read_kitsu(api, name, key=''):
     return out, {}
 
 
-SERVICES = {'anilist': ('AniList', read_anilist), 'mal': ('MyAnimeList', read_mal), 'kitsu': ('Kitsu', read_kitsu)}
+def parse_mal_export(data):
+    """The file MyAnimeList makes under Export, as downloaded (.xml.gz) or unpacked. Returns {id: entry}."""
+    names = {'completed': DONE, 'watching': NOW, 'on-hold': PAUSED, 'dropped': DROPPED, 'plan to watch': PLANNED}
+    try:
+        if data[:2] == b'\x1f\x8b':
+            data = gzip.GzipFile(fileobj=io.BytesIO(data)).read(60000001)
+        if len(data) > 60000000 or b'<!ENTITY' in data or b'<!DOCTYPE' in data:
+            raise ValueError
+        root = ET.fromstring(data)
+    except (OSError, EOFError, ValueError, ET.ParseError, zlib.error):
+        raise ValueError('That is not a MyAnimeList export file.')
+    whole = lambda x, k: int(x.findtext(k) or 0) if (x.findtext(k) or '').strip().isdigit() else 0
+    out = {}
+    for x in root.findall('anime'):
+        status = names.get((x.findtext('my_status') or '').strip().lower())
+        if status and whole(x, 'series_animedb_id'):
+            out[whole(x, 'series_animedb_id')] = entry(status, whole(x, 'my_score') * 10, whole(x, 'my_watched_episodes'))
+    if not out:
+        raise ValueError('There is no anime list in that file. Choose Anime List when you export.')
+    return out
+
+
+def read_mal_file(api, name, key=''):
+    return {('mal', int(i)): e for i, e in api_mod.read_json(key).items()}, {}
+
+
+SERVICES = {'malfile': ('MyAnimeList file', read_mal_file), 'anilist': ('AniList', read_anilist), 'mal': ('MyAnimeList', read_mal), 'kitsu': ('Kitsu', read_kitsu)}
 
 
 def merge(a, b):

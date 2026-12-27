@@ -13,6 +13,8 @@ import xbmcvfs
 from . import addons
 from . import api as api_mod
 from . import lists
+from . import phone
+from . import qr
 from . import smart
 from . import update
 from . import voice
@@ -20,6 +22,7 @@ from . import voice
 ADDON = xbmcaddon.Addon()
 PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
 DATA = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
+MAL_FILE = os.path.join(DATA, 'mal-export.json')
 BACK, MENU = (9, 10, 92), 117
 FORMAT = {'TV': 'TV', 'TV_SHORT': 'Short', 'MOVIE': 'Movie', 'OVA': 'OVA', 'ONA': 'Web', 'SPECIAL': 'Special', 'MUSIC': 'Music'}
 LISTS = ('mylist', 'watched', 'foryou')       # sorted and filtered here, not by AniList
@@ -338,6 +341,79 @@ def open_title(api, store, media):
     return cmd
 
 
+class ConnectWindow(xbmcgui.WindowXMLDialog):
+    page, code = None, ''
+
+    def onInit(self):
+        if getattr(self, 'ready', False):
+            return
+        self.ready = self.alive = True
+        self.setProperty('qr', self.code)
+        self.setProperty('address', self.page.url)
+        self.setProperty('status', 'Waiting for your phone')
+        self.getControl(300).addItems([plain('Close')])
+        self.setFocusId(300)
+        background(self.wait)
+
+    def wait(self):
+        mon, end = xbmc.Monitor(), time.time() + 900
+        while self.alive and time.time() < end:
+            if self.page.done.is_set():
+                self.setProperty('status', 'Got it. Loading your lists.')
+                mon.waitForAbort(1.5)
+                break
+            if mon.waitForAbort(.3):
+                break
+        if self.alive:
+            self.finish()
+
+    def finish(self):
+        self.alive = False
+        self.close()
+
+    def onClick(self, cid):
+        self.finish()
+
+    def onAction(self, action):
+        if action.getId() in BACK:
+            self.finish()
+
+
+def connect():
+    """Shows a QR code that opens a page on the phone for account names. True if something was sent."""
+    address = phone.local_address(xbmc.getIPAddress())
+    if not address:
+        xbmcgui.Dialog().ok('Connect accounts', 'This device is not on a home network. You can type the names in Settings > Watch history instead.')
+        return False
+
+    def save(names, sent, forget):
+        note = ''
+        if sent:
+            found = lists.parse_mal_export(sent)
+            os.makedirs(DATA, exist_ok=True)
+            api_mod.write_json(MAL_FILE, found)
+            note = 'Got %d titles from MyAnimeList.' % len(found)
+        elif forget and os.path.exists(MAL_FILE):
+            os.remove(MAL_FILE)
+        for k, v in names.items():
+            ADDON.setSetting(k, v)
+        return note
+    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE))
+    code = os.path.join(DATA, 'connect-%s.png' % page.token)      # a new name each time, because Kodi keeps old pictures
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        qr.png(page.url, code)
+        w = ConnectWindow('lantern-connect.xml', PATH, 'Default', '1080i')
+        w.page, w.code = page, code
+        w.doModal()
+        del w
+        return page.done.is_set()
+    finally:
+        page.close()
+        if os.path.exists(code):
+            os.remove(code)
+
+
 KEYS = list('abcdefghijklmnopqrstuvwxyz0123456789')
 
 
@@ -431,8 +507,8 @@ class MainWindow(xbmcgui.WindowXML):
             self.chips = list(range(7))
             c.addItems([plain('Today' if d == 0 else time.strftime('%A', time.localtime(now + d * 86400)), on='1' if d == self.day else '') for d in self.chips])
         else:
-            self.chips = ['sort', 'mix', 'type', 'year', 'length', 'status']
-            names = {'sort': dict((v, k) for k, v in smart.SORTS).get(self.sort, 'Best match' if self.section == 'foryou' else 'Recently added'),
+            self.chips = (['connect'] if self.section in ('watched', 'foryou') else []) + ['sort', 'mix', 'type', 'year', 'length', 'status']
+            names = {'connect': 'Connect accounts', 'sort': dict((v, k) for k, v in smart.SORTS).get(self.sort, 'Best match' if self.section == 'foryou' else 'Recently added'),
                      'mix': 'Mix categories' if len(self.cats) < 2 else '%d categories' % len(self.cats)}
             c.addItems([plain(names.get(k) or self.filters.get(k + '_name') or self.choices(k)[0][0],
                               on='1' if self.filters.get(k) or (k == 'mix' and len(self.cats) > 1) else '') for k in self.chips])
@@ -458,6 +534,10 @@ class MainWindow(xbmcgui.WindowXML):
             self.day = k
             self.fill_chips()
             return self.show_day()
+        if k == 'connect':
+            if connect():
+                self.reload(keep_focus=True)
+            return
         if k == 'sort':
             sorts = ([('Best match' if self.section == 'foryou' else 'Recently added', None)] if self.section in LISTS else []) + [s for s in smart.SORTS if self.section not in LISTS or s[1] != 'TRENDING_DESC']
             i = xbmcgui.Dialog().select('Sort by', [n for n, _ in sorts])
@@ -494,10 +574,10 @@ class MainWindow(xbmcgui.WindowXML):
                 msg = 'Nothing here yet. Open any title and choose Add to my list, or enter your AniList name in Settings.'
             elif self.section == 'watched':
                 got = self.watched_list()
-                msg = 'Nothing here yet. Open a title and choose Mark as watched, or add your AniList, MyAnimeList or Kitsu name in Settings.'
+                msg = 'Nothing here yet. Open a title and choose Mark as watched, or use Connect accounts above.'
             elif self.section == 'foryou':
                 got = self.for_you()
-                msg = 'Lantern needs to know what you have watched. Mark a few titles as watched, or add your AniList, MyAnimeList or Kitsu name in Settings.'
+                msg = 'Lantern needs to know what you have watched. Mark a few titles as watched, or use Connect accounts above.'
             elif self.section == 'calendar':
                 t = time.localtime()
                 midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
@@ -567,7 +647,9 @@ class MainWindow(xbmcgui.WindowXML):
 
     def seen(self):
         """Everything on the person's lists, read again if it is over an hour old."""
-        self.history.refresh({s: (ADDON.getSetting(s).strip(), ADDON.getSetting('malkey').strip() if s == 'mal' else '') for s in lists.SERVICES})
+        accounts = {s: (ADDON.getSetting(s).strip(), ADDON.getSetting('malkey').strip() if s == 'mal' else '') for s in ('anilist', 'mal', 'kitsu')}
+        accounts['malfile'] = (str(os.path.getmtime(MAL_FILE)) if os.path.exists(MAL_FILE) else '', MAL_FILE)
+        self.history.refresh(accounts)
         for p in self.history.problems:
             log(p)
             xbmcgui.Dialog().notification('Lantern', p)

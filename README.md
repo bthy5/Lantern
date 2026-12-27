@@ -27,7 +27,7 @@ Where to watch lists the streaming services for a title, its official site when 
 
 ## Watched and For you
 
-Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Settings > Watch history also reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList needs a free client ID from myanimelist.net/apiconfig. Lantern never asks for a password and never changes those lists.
+Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Connect accounts, in Watched and For you, shows a QR code: scan it with a phone on the same Wi-Fi to fill in your account names there. The page runs only while the code is on screen. Settings > Watch history has the same names. Lantern reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList works without a key: the phone page takes the file from MyAnimeList's own Export page, which you can send again whenever you like. To have it update by itself, add your own free client ID from myanimelist.net/apiconfig. MyAnimeList does not allow client IDs to be shared, so do not commit one here. Lantern never asks for a password and never changes those lists.
 
 For you ranks titles you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% what fans of your favourites suggest.
 
