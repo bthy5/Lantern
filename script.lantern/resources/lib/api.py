@@ -12,10 +12,10 @@ from . import smart
 
 URL = 'https://graphql.anilist.co'
 CARD = '''id idMal title{romaji english native} synonyms format status episodes duration seasonYear averageScore popularity
-genres description(asHtml:false) coverImage{extraLarge large} bannerImage startDate{year month day}
+genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage startDate{year month day}
 nextAiringEpisode{airingAt episode} tags{name rank isMediaSpoiler}'''
 TYPES = {'page': 'Int', 'sort': '[MediaSort]', 'search': 'String', 'status': 'MediaStatus', 'status_not': 'MediaStatus',
-         'format': 'MediaFormat', 'genre_in': '[String]', 'tag_in': '[String]', 'startDate_greater': 'FuzzyDateInt',
+         'format_in': '[MediaFormat]', 'averageScore_greater': 'Int', 'genre_in': '[String]', 'tag_in': '[String]', 'startDate_greater': 'FuzzyDateInt',
          'startDate_lesser': 'FuzzyDateInt', 'episodes_greater': 'Int', 'episodes_lesser': 'Int', 'id_in': '[Int]', 'idMal_in': '[Int]',
          'season': 'MediaSeason', 'seasonYear': 'Int', 'minimumTagRank': 'Int', 'tag_not_in': '[String]'}
 
@@ -77,10 +77,12 @@ class Api:
         p = self.gql(q, args, ttl)['Page']
         return [m for m in p['media'] if not smart.barred(m)], p['pageInfo']['hasNextPage']
 
-    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None):
-        """One screenful of titles. Reads extra pages when mixed categories thin the results."""
+    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None, drop=()):
+        """One screenful of titles, without the ids in drop. Reads extra pages when that or mixed categories thin the results."""
         f = filters or {}
-        a = {'sort': [sort], 'status': f.get('status'), 'format': f.get('type')}
+        a = {'sort': [sort], 'status': f.get('status'), 'format_in': list(f['type']) if f.get('type') else None}
+        if f.get('score'):
+            a['averageScore_greater'] = f['score'] - 1
         if not f.get('status') and not season:
             a['status_not'] = 'NOT_YET_RELEASED'
         if f.get('year'):
@@ -103,7 +105,7 @@ class Api:
         got, more = [], True
         for _ in range(4):
             media, more = self.page(page=page, adult=adult, **a)
-            got += [m for m in media if all(smart.in_category(m, c) for c in cats)]
+            got += [m for m in media if m['id'] not in drop and all(smart.in_category(m, c) for c in cats)]
             page += 1
             if len(got) >= 21 or not more:
                 break

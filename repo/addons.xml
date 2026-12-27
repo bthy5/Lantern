@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="script.lantern" name="Lantern" version="1.9.2" provider-name="Lantern">
+<addon id="script.lantern" name="Lantern" version="2.0.0" provider-name="Lantern">
   <requires><import addon="xbmc.python" version="3.0.1"/></requires>
   <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
   <extension point="xbmc.service" library="service.py"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">Browse, sort and search anime</summary>
-    <description lang="en_GB">A remote-friendly anime browser: categories you can mix, three views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
+    <description lang="en_GB">A remote-friendly anime browser: categories you can mix, seven views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>1.9.2: Watch opens the exact title when an add-on's search finds it.
+    <news>2.0.0: A new look, one panel for every filter, four more views, and settings inside Lantern.
+1.9.2: Watch opens the exact title when an add-on's search finds it.
 1.9.1: For you opens at once with your saved picks, and adds new ones after them. A shorter menu: press left on it for Settings, where the view is too.
 1.9.0: Sign in to AniList and MyAnimeList from your phone, and Mark as watched updates them.
 1.8.0: Hold OK on a title for Watch and Add to my list. MyAnimeList can connect with just a name, through the Lantern helper.

@@ -321,10 +321,10 @@ class Index:
 
 
 # ---------- sorting and filtering, shared by every screen ----------
-SORTS = [('Trending', 'TRENDING_DESC'), ('Most popular', 'POPULARITY_DESC'), ('Top rated', 'SCORE_DESC'),
+SORTS = [('Trending', 'TRENDING_DESC'), ('Popular', 'POPULARITY_DESC'), ('Top rated', 'SCORE_DESC'),
          ('Newest first', 'START_DATE_DESC'), ('Oldest first', 'START_DATE'), ('A to Z', 'TITLE_ENGLISH')]
 TYPES = [('Any type', None), ('TV series', 'TV'), ('Movies', 'MOVIE'), ('OVAs', 'OVA'), ('Web series', 'ONA'), ('Shorts', 'TV_SHORT')]
-LENGTHS = [('Any length', None), ('Up to 13 episodes', (1, 13)), ('14 to 26 episodes', (14, 26)), ('27 or more episodes', (27, 9999))]
+LENGTHS = [('Any length', None), ('Up to 13 episodes', (1, 13)), ('14 to 26 episodes', (14, 26)), ('27 to 60 episodes', (27, 60)), ('Over 60 episodes', (61, 9999))]
 STATUSES = [('Airing or finished', None), ('Finished', 'FINISHED'), ('Airing now', 'RELEASING'), ('Coming soon', 'NOT_YET_RELEASED')]
 
 
@@ -347,7 +347,9 @@ def categories(adult=False):
 
 
 def keep(m, f, cats=()):
-    if f.get('type') and m.get('format') != f['type']:
+    if f.get('type') and m.get('format') not in f['type']:
+        return False
+    if f.get('score') and (m.get('averageScore') or 0) < f['score']:
         return False
     if f.get('year') and not f['year'][0] <= year_of(m) <= f['year'][1]:
         return False

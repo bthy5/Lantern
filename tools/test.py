@@ -1,6 +1,7 @@
 import harness as H, time, os, sys, json
 from resources.lib import api, smart, ui
 api.Api._post = H.fake_post
+real_choose, ui.panels.choose = ui.panels.choose, H.choose
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
 ix = smart.Index(H.M)
 def top(q, n=3): return [m['title']['english'] for m in ix.search(q)[:n]]
@@ -21,20 +22,49 @@ b.build_index(wait=lambda s: False)
 w = ui.MainWindow('lantern-main.xml'); w.onInit(); time.sleep(.4)
 def shot(n, f): H.draw(w, f, '%s/%s.jpg' % (OUT, n))
 def click(c, pos): w.getControl(c).pos = pos; w.onClick(c); time.sleep(.35)
+def chip(what, *answers):       # presses one of the buttons under the heading
+    H.DIALOG[:] = list(answers); cid = 77 if w.section == 'search' else 73; click(cid, w.chips.index(what))
+def press(d, what): d.getControl(200).pos = d.buttons.index(what); d.onClick(200)
 assert w.view == 'showcase' and len(w.items) == 22 and w.foc == 52; shot('1-home', 52)
-R = {k: i for i, (k, _) in enumerate(ui.RAIL)}
-click(9000, R['season']); assert w.items
-click(9000, R['categories']); w.getControl(74).pos = 0; shot('2-categories', 74)
+R = {k: i for i, (k, _, _) in enumerate(ui.RAIL)}
+click(9000, R['season']); assert w.items and [i.label for i in w.getControl(73).items][2] == ui.season_name(0)
+chip('season', 2); assert w.when == -1 and w.getProperty('title') == ui.season_name(-1); chip('season', -1); assert w.when == -1
+assert (ui.season_of(1)[1] * 4 + ['WINTER', 'SPRING', 'SUMMER', 'FALL'].index(ui.season_of(1)[0])) - (ui.season_of(-3)[1] * 4 + ['WINTER', 'SPRING', 'SUMMER', 'FALL'].index(ui.season_of(-3)[0])) == 4
+w.load_index(); click(9000, R['categories']); w.getControl(74).pos = 0; assert w.getControl(74).items[0].art['backdrop'].startswith('b:'); shot('2-categories', 74)
+chip('Dark'); assert {i.p['group'] for i in w.getControl(74).items} == {'Dark'}; chip('')
 click(74, 0); assert len(w.items) == 5; w.getControl(50).pos = 2; shot('3-isekai', 50)
-H.DIALOG[:] = [[names.index('Isekai'), names.index('Comedy')]]; click(73, 1); assert len(w.items) == 2
-H.DIALOG[:] = [2]; w.change_view(); time.sleep(.2); assert w.view == 'list'; shot('4-mix-list', 51)
-H.DIALOG[:] = [2]; click(73, 0); assert w.sort == 'SCORE_DESC'
+# the filter panel: the page follows along
+ACT = lambda n: type('A', (), {'getId': lambda s: n})()
+def panel_(d):
+    K = [k for k, _, _ in d.kinds]; assert K == ['sort', 'cats', 'type', 'status', 'length', 'year', 'score', 'unseen'] and d.kind == 'sort' and d.foc == 410
+    def to(k): d.foc = 410; d.getControl(410).pos = K.index(k); d.onAction(ACT(4)); assert d.kind == k; return [i.label for i in d.getControl(411).items]
+    def tick(i): d.foc = 411; d.getControl(411).pos = i; d.onClick(411)
+    opts = to('cats'); assert d.getControl(411).items[d.getControl(411).pos].label == 'Isekai'; tick(opts.index('Comedy'))
+    assert d.getControl(410).items[1].p['value'] == 'Isekai, Comedy' and d.getControl(411).items[opts.index('Comedy')].p['on'] == '1'
+    time.sleep(1); assert len(w.items) == 2 and d.getProperty('count') == '2 titles', (len(w.items), d.getProperty('count'))
+    H.draw(d, 411, OUT + '/20-filter.jpg', under=OUT + '/3-isekai.jpg')
+    to('type'); tick(1); time.sleep(1); assert not w.items and d.getProperty('count') == 'Nothing fits' and 'Take off a filter' in w.getProperty('message')
+    tick(1); to('score'); tick(4); d.onAction(ACT(92)); assert d.foc == 410 and not getattr(d, 'closed', False)      # Back first returns to the left side
+    to('sort'); tick(2); time.sleep(1); assert w.sort == 'SCORE_DESC' and len(w.items) == 2
+    H.draw(d, 410, OUT + '/21-filter-sort.jpg', under=OUT + '/3-isekai.jpg')
+    d.getControl(412).pos = 1; d.onClick(412); assert d.closed
+w.setFocusId(50); H.Win.script = panel_; chip('filter'); H.Win.script = None
+assert [c if isinstance(c, str) else c[0] for c in w.chips] == ['filter', 'sort', 'cats', 'cats', 'score', 'clear'] and w.getProperty('title') == 'Isekai  +  Comedy'
+assert [i.label for i in w.getControl(73).items] == ['Filter', 'Top rated', 'Isekai', 'Comedy', '80%+', 'Clear all']; shot('22-tokens', 73)
+chip(('score', 80)); assert ('score', 80) not in w.chips and len(w.items) == 2; chip(('cats', 'Comedy')); assert w.cats == ['Isekai'] and len(w.items) == 5
+chip('sort', 1); assert w.sort == 'POPULARITY_DESC' and H.HEAD[0] == 'Sort by'
+for v_, cid in ui.VIEW_ID.items():      # every view draws, holds the titles and takes the focus
+    H.DIALOG[:] = [[v for _, v, _ in ui.VIEWS].index(v_)]; w.choose_view(); time.sleep(.1); assert w.view == v_ and len(w.getControl(cid).items) == 5 and w.foc == cid, v_
+    keep_ = w.items; w.items = list(H.M); w.render(select=2); shot('30-' + v_, cid); w.items = keep_; w.render()
+assert w.store.d['views'] == {'categories': 'cards'}; w.store.d['views'].clear()
 w.onAction(type('A', (), {'getId': lambda s: 92})()); assert w.getProperty('view') == 'categories'
-click(9000, R['calendar']); assert w.items; shot('5-calendar', 50); click(73, 1); assert w.items
+click(9000, R['calendar']); assert w.items; shot('5-calendar', 50); click(73, 1); assert w.items and w.day == 1
 click(9000, R['search'])
 for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
 time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
-H.DIALOG[:] = [2]; click(77, 1); assert not w.results; H.DIALOG[:] = [0]; click(77, 1); assert w.results
+def sp(d): d.getControl(410).pos = 2; d.onAction(ACT(4)); d.onClick(410); d.getControl(411).pos = 1; d.onClick(411); assert not w.results and d.getProperty('count') == 'Nothing fits'
+H.Win.script = sp; chip('filter'); H.Win.script = None; assert w.chips == ['filter', 'sort', ('type', 'MOVIE')]; chip(('type', 'MOVIE')); assert w.results
+click(76, 2); assert w.query == ''
 # opening the exact title from an add-on's results
 A = ui.addons; res = lambda *ls: [{'label': l, 'file': 'plugin://p/%d' % i, 'year': y, 'at': i} for i, (l, y) in enumerate(ls)]
 def ex(names, year, *ls): h = A.exact_match(res(*[l if isinstance(l, tuple) else (l, '') for l in ls]), names, year); return h and h['at']
@@ -75,30 +105,56 @@ def hold(section, cid, *choices):
     H.Win.script = None; w.alive = True; w.command = None; H.CMDS.clear(); H.SHOWN.clear(); w.store.d.pop('last_addon', None)
     if section: click(9000, R[section])
     w.setFocusId(cid); H.DIALOG[:] = list(choices); w.onAction(MENU_); time.sleep(.2)
-hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Showcase', 'Poster grid', 'List with details'], H.SHOWN
+hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Filter and sort', 'Change view'], H.SHOWN
 cid_ = ui.VIEW_ID[w.view]; hold('season', cid_, 0, 0); assert 'crunchyroll' in w.command and H.SHOWN[0] == 'Crunchyroll' and w.closed, (w.command, H.SHOWN)
 hold('season', cid_, 0, 1); H.MENU[:] = []; w.command(); assert H.SENT[-1][0] == ui.title_of(w.items[0])
 hold('season', cid_, 0, -1); assert w.command is None
 keep_ = dict(w.store.d['saved']); w.store.d['saved'].clear()
-hold('season', cid_, 1); id_ = str(w.items[0]['id']); assert id_ in w.store.d['saved'] and H.CMDS[-1][1].startswith('Added')
-hold('mylist', ui.VIEW_ID['grid'], 1); time.sleep(.3); assert H.SHOWN[1] == 'Remove from list' and not w.items and not w.store.d['saved']; w.store.d['saved'].update(keep_)
-hold('season', cid_, 4); assert w.view == 'list' and w.foc == 51; hold(None, 51, 3); assert w.view == 'grid'
+hold('season', cid_, 1); id_ = str(w.items[0]['id']); assert id_ in w.store.d['saved'] and H.CMDS[-1][1].startswith('Added') and 'bookmarked' in w.getControl(cid_).items[0].p['mark']
+hold('mylist', ui.VIEW_ID['grid'], 1); time.sleep(.3); assert H.SHOWN[1] == 'Remove from my list' and not w.items and not w.store.d['saved']; w.store.d['saved'].update(keep_)
+hold('season', cid_, 4, 6); assert w.view == 'list' and w.foc == 51; hold(None, 51, 4, 1); assert w.view == 'grid'
 hold(None, 9000, -1); assert H.SHOWN[0] == 'Showcase'           # in the menu: just the views, as before
-click(9000, R['search']); w.set_query('death note'); time.sleep(1.4); hold(None, 71, -1); assert H.SHOWN == ['Watch', 'Add to my list']
+click(9000, R['search']); w.set_query('death note'); time.sleep(1.4); hold(None, 71, -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Filter and sort']
 # the view, in Settings
-w.alive = True; assert [n for _, n in ui.RAIL]== ['Home', 'For you', 'This season', 'Categories', 'Calendar', 'My list', 'Watched', 'Search']
+w.alive = True; assert [n for _, n, _ in ui.RAIL] == ['Home', 'For you', 'This season', 'Categories', 'Calendar', 'My list', 'Watched', 'Search']
 views_ = dict(w.store.d['views']); w.store.d['views'].clear()
 click(9000, R['season']); assert w.view == 'grid'; w.store.d['views']['mylist'] = 'showcase'
-H.PICK['view'] = '3'; click(9001, 0); assert w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views']
-click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 2); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
-click(9000, R['home']); H.PICK.clear(); click(9001, 0); assert w.view == 'showcase'        # nothing changed there: keep it
-assert w.foc == 9000; H.SET['view'] = '0'; w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
+def settings(*a): H.DIALOG[:] = list(a) + [-1]; click(9001, 0)
+settings(0, 7); assert H.SET['view'] == '3' and w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views'] and w.foc == 9000
+click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 4, 0); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
+click(9000, R['home']); settings(); assert w.view == 'showcase'        # nothing changed there: keep it
+settings(2, 5, 6, 7); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(2, 5, 6, 7)
+settings(1); assert H.SET['titles'] == '1' and w.getControl(52).items[0].label == 'Sousou no Frieren'; settings(1)
+H.PICK['view'] = '4'; settings(8); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
+settings(0, 0); assert H.SET['view'] == '0' and w.view == 'showcase'
+w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
+# the pop-out menus themselves
+def sheet_(d):
+    H.draw(d, 400, OUT + '/%s.jpg' % d.shot, under=OUT + '/3-isekai.jpg'); d.getControl(400).pos = d.press_; d.onClick(400)
+    if d.handler: H.draw(d, 400, OUT + '/%s.jpg' % d.shot, under=OUT + '/3-isekai.jpg'); assert not getattr(d, 'closed', False); d.onAction(ACT(92))
+    assert d.closed
+def real(shot_, press_, fn): ui.panels.Sheet.shot, ui.panels.Sheet.press_ = shot_, press_; ui.panels.choose = real_choose; H.Win.script = sheet_; fn(); H.Win.script = None; ui.panels.choose = H.choose
+click(9000, R['season']); w.setFocusId(ui.VIEW_ID[w.view]); w.getControl(ui.VIEW_ID[w.view]).pos = 0
+real('40-hold', 1, lambda: w.onAction(MENU_)); assert w.store.d['saved']; w.store.toggle(w.entry(w.items[0])[0])
+real('41-watch', 0, lambda: w.watch_now(H.M[4])); assert w.command; w.alive, w.command = True, None
+real('42-view', 3, lambda: w.choose_view(True)); assert H.SET['view'] == '4'; H.SET['view'] = '0'
+real('43-settings', 5, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
+real('44-rate', 0, lambda: ui.rate(H.M[4], w.store)); assert w.store.d['watched']['5']['score'] == 95; w.store.mark(H.M[4], None)
+real('45-season', 2, lambda: click(73, w.chips.index('season'))); assert w.when == -1
+# watched titles: marked in the corner, and hidden when asked
+w.store.mark(H.M[1], 80); click(9000, R['season']); it_ = [i for i in w.getControl(ui.VIEW_ID[w.view]).items if i.label == 'Attack on Titan'][0]; assert 'check' in it_.p['mark']
+n_ = len(w.items); w.choice.pick('unseen', True); w.filtered(); time.sleep(.4); assert len(w.items) == n_ - 1 and ('unseen', True) in w.chips
+click(9000, R['home']); assert ('unseen', True) in w.chips and 2 not in [m['id'] for m in w.items]; chip(('unseen', True)); assert 2 in [m['id'] for m in w.items] and not w.store.d['hide_seen']
+w.store.mark(H.M[1], None)
+# more titles load before the end is reached
+w.more, w.next_page = True, 2; grid_ = w.getControl(ui.VIEW_ID[w.view]); grid_.pos = 3; w.setFocusId(ui.VIEW_ID[w.view]); w.items = w.items[:12]; w.render(); grid_.pos = 3; w.onAction(ACT(4)); time.sleep(.5)
+assert len(w.items) == 22 and grid_.pos == 3 and not w.more and [i.label for i in grid_.items].count('Show more') == 0, (len(w.items), grid_.pos)
 # official sites
 LINKS = [{'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INFO', 'language': 'Japanese', 'isDisabled': False},
               {'site': 'Official Site', 'url': 'https://gone.example/', 'type': 'INFO', 'language': None, 'isDisabled': True},
               {'site': 'Twitter', 'url': 'https://x.example/', 'type': 'SOCIAL', 'language': None, 'isDisabled': False}]
 def site(*choices):
-    def go(d): d.media = dict(d.media, externalLinks=LINKS); H.DIALOG[:] = list(choices); d.getControl(200).pos = 1; d.onClick(200)
+    def go(d): d.media = dict(d.media, externalLinks=LINKS); H.DIALOG[:] = list(choices); press(d, 'where')
     H.Win.script = go; H.CMDS.clear(); w.command = None; w.alive = True; w.store.d.pop('last_addon', None); w.launch(H.M[1]); return w.command
 assert site(0, 0) == 'StartAndroidActivity("","android.intent.action.VIEW","","https://title.example/")'
 assert site(0, 1) is None and H.CMDS == [('ok', 'Official site', 'https://title.example/')]
@@ -159,7 +215,7 @@ def settle():       # until the list has finished loading
     end = time.time() + 15; time.sleep(.3)
     while w.getProperty('busy') and time.time() < end: time.sleep(.05)
     time.sleep(.2)
-def connect_with(what): ui.ConnectWindow.want = what; H.Win.script = scan; w.alive = True; w.getControl(73).pos = 0; w.onClick(73); settle()
+def connect_with(what): ui.ConnectWindow.want = what; H.Win.script = scan; w.alive = True; w.getControl(73).pos = w.chips.index('connect'); w.onClick(73); settle()
 H.Win.script = None; w.alive = True; click(9000, R['watched']); assert w.chips[0] == 'connect'; connect_with('name')
 assert H.SET['anilist'] == 'someone' and len(w.items) == 4 and not [f for f in os.listdir(H.DATA) if f.startswith('connect-')], w.items
 connect_with('file'); assert [(x[0]['id'], x[1]) for x in w.items] == [(5, 'Watched  90%'), (6, 'On hold')], w.items
@@ -196,10 +252,10 @@ def signing(d):
 seen_ = []; real_all = api.Api.anilist_all; api.Api.anilist_all = lambda s, u, t='': seen_.append((u, t)) or real_all(s, u)
 def malweb(url, headers=None): seen_.append((url, headers)); return {'data': [{'node': {'id': 5006}, 'list_status': {'status': 'completed', 'score': 9, 'num_episodes_watched': 24}}]}
 real_get, LS.get_json = LS.get_json, malweb
-click(9000, R['watched']); H.Win.script = signing; w.alive = True; w.getControl(73).pos = 0; w.onClick(73); settle()       # closed without pressing Done: still counts
+click(9000, R['watched']); H.Win.script = signing; w.alive = True; w.getControl(73).pos = w.chips.index('connect'); w.onClick(73); settle()       # closed without pressing Done: still counts
 assert H.SET['anilist'] == 'someone' and H.SET['mal'] == 'malme' and ('someone', 'A1') in seen_ and any('/@me/' in u and h == {'Authorization': 'Bearer M1'} for u, h in seen_), seen_
 def mark_(m, pick):
-    def go(d): H.DIALOG[:] = [pick]; d.getControl(200).pos = 4; d.onClick(200); time.sleep(.3)
+    def go(d): H.DIALOG[:] = [pick]; press(d, 'watched'); time.sleep(.3)
     web_['log'].clear(); H.CMDS.clear(); H.Win.script = go; w.launch(m); H.Win.script = None; settle()
     return [x for x in web_['log'] if 'my_list_status' in x[0] or 'SaveMedia' in str(x[1])]
 out_ = mark_(H.M[4], 0); assert out_[0][1]['variables'] == {'id': 5, 'status': 'COMPLETED', 'score': 95, 'seen': 10} and out_[0][2] == 'A1', out_
@@ -223,7 +279,7 @@ from resources.lib import lists as LS
 H.Win.script = None; w.alive = True; saved_db = dict(w.store.d['saved']); w.store.d['saved'].clear()
 for k in ('watched', 'foryou'): click(9000, R[k]); assert not w.items and w.getProperty('message'), k
 def mark(m, pick):
-    def go(d): H.DIALOG[:] = [pick]; d.getControl(200).pos = 4; d.onClick(200)
+    def go(d): H.DIALOG[:] = [pick]; press(d, 'watched')
     H.Win.script = go; w.launch(m); H.Win.script = None; time.sleep(.3)
 name = lambda x: x[0]['title']['english']
 click(9000, R['foryou']); mark(H.M[4], 0); mark(H.M[5], 1)              # loves KONOSUBA, likes Re:Zero
@@ -330,15 +386,15 @@ assert w.query == 'like death note' and w.results and w.foc == 71; w.getControl(
 V.ask = lambda: ''; w.onClick(78); assert w.query == 'like death note'        # backing out keeps the search
 def tw(d):
     H.draw(d, 200, OUT + '/7-title.jpg'); assert [m['id'] for m in d.row] == [2, 3, 4]
-    d.getControl(200).pos = 3; d.onClick(200); assert '2' in w.store.d['saved']
+    press(d, 'save'); assert '2' in w.store.d['saved']
     d.getControl(210).pos = 1; d.onClick(210); time.sleep(.3); assert len(d.row) == 5
-    H.DIALOG[:] = [0]; d.getControl(200).pos = 1; d.onClick(200)
+    H.DIALOG[:] = [0]; press(d, 'where')
 H.Win.script = tw
 w.launch(H.M[1]); assert 'StartAndroidActivity' in w.command; print(w.command)
 # any installed add-on
 assert H.SHOWN == ['Crunchyroll', 'Alpha', 'Vid script', 'Zed', 'Other add-ons'], H.SHOWN
 def pick(*choices):
-    def go(d): H.DIALOG[:] = list(choices); d.getControl(200).pos = 1; d.onClick(200)
+    def go(d): H.DIALOG[:] = list(choices); press(d, 'where')
     H.Win.script = go; H.CMDS.clear(); H.SENT.clear(); w.command = None; w.alive = True
     w.launch(H.M[1]); w.command(); return list(H.CMDS), list(H.SENT)
 row = lambda l, f, t='directory': {'label': l, 'file': f, 'filetype': t}

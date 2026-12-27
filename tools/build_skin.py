@@ -1,4 +1,8 @@
-"""Writes the window XML and textures. Run after changing the look."""
+"""Writes the window XML and textures. Run after changing the look.
+
+The idea: a lantern in a dark room. Whatever has focus is lit, with an amber halo around it, and its own colours
+fall softly on the wall behind. Everything else stays quiet. Only fonts and tags that Kodi's own skin uses."""
+import math
 import os
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -8,30 +12,52 @@ MEDIA = os.path.join(ROOT, 'resources/skins/Default/media')
 os.makedirs(XML, exist_ok=True)
 os.makedirs(MEDIA, exist_ok=True)
 
-BG, PANEL, LINE = 'FF10191C', 'FF1A272B', 'FF2C3D42'
-TEXT, SOFT, GLOW, INK = 'FFF3EEE3', 'FFA9B8B8', 'FFFFB454', 'FF1B1408'
+BG, RAILBG, PANEL, LINE = 'FF10191C', 'FF0B1214', 'FF1A272B', 'FF2C3D42'
+TEXT, SOFT, DIM, GLOW, INK = 'FFF3EEE3', 'FFA9B8B8', 'FF7F9090', 'FFFFB454', 'FF1B1408'
 
 
 def P(s):
     return '$INFO[Window.Property(%s)]' % s
 
 
+def LP(s):
+    return '$INFO[ListItem.Property(%s)]' % s
+
+
+def has(cid):
+    return 'Control.HasFocus(%d)' % cid
+
+
+def full(prop, li=True):
+    return '!String.IsEmpty(%s.Property(%s))' % ('ListItem' if li else 'Window', prop)
+
+
+def empty(prop, li=True):
+    return full(prop, li)[1:]
+
+
+def both(*c):
+    return ' + '.join(x for x in c if x)
+
+
 def box(x, y, w, h):
     return '<left>%d</left><top>%d</top><width>%d</width><height>%d</height>' % (x, y, w, h)
 
 
-def img(x, y, w, h, tex, color=None, border=0, diffuse=None, aspect='stretch', vis=None, bg=False):
+def img(x, y, w, h, tex, color=None, border=0, diffuse=None, aspect='stretch', vis=None, bg=False, flip=False, anim='', fade=0):
     a = ''.join([' border="%d"' % border if border else '', ' colordiffuse="%s"' % color if color else '',
-                 ' diffuse="%s"' % diffuse if diffuse else '', ' background="true"' if bg else ''])
-    return '<control type="image">%s%s<texture%s>%s</texture><aspectratio>%s</aspectratio></control>\n' % (
-        box(x, y, w, h), '<visible>%s</visible>' % vis if vis else '', a, tex, aspect)
+                 ' diffuse="%s"' % diffuse if diffuse else '', ' flipx="true"' if flip else '', ' background="true"' if bg else ''])
+    return '<control type="image">%s%s%s<texture%s>%s</texture><aspectratio>%s</aspectratio>%s</control>\n' % (
+        box(x, y, w, h), '<visible>%s</visible>' % vis if vis else '', anim, a, tex, aspect, '<fadetime>%d</fadetime>' % fade if fade else '')
 
 
-def label(x, y, w, h, text, font='font13', color=TEXT, align='left', vis=None, wrap=False, scroll=False):
+def label(x, y, w, h, text, font='font13', color=TEXT, align='left', vis=None, wrap=False, scroll=False, bold=False, lines=False, auto=False):
+    """wrap: a text box. lines: a label that may run over several lines."""
     kind = 'textbox' if wrap else 'label'
-    extra = '' if wrap else '<aligny>center</aligny>' + ('<scroll>true</scroll>' if scroll else '')
+    extra = '<autoscroll delay="8000" time="4000" repeat="12000">true</autoscroll>' if auto else '' if wrap else '<wrapmultiline>true</wrapmultiline>' if lines else \
+        '<aligny>center</aligny>' + ('<scroll>true</scroll>' if scroll else '')
     return '<control type="%s">%s%s<font>%s</font><textcolor>%s</textcolor><align>%s</align>%s<label>%s</label></control>\n' % (
-        kind, box(x, y, w, h), '<visible>%s</visible>' % vis if vis else '', font, color, align, extra, text)
+        kind, box(x, y, w, h), '<visible>%s</visible>' % vis if vis else '', font, color, align, extra, '[B]%s[/B]' % text if bold else text)
 
 
 def container(kind, cid, x, y, w, h, iw, ih, item, focus, nav='', vis=None, orient='vertical', extra=''):
@@ -44,178 +70,294 @@ def nav(**k):
     return ''.join('<on%s>%s</on%s>' % (d, t, d) for d, t in k.items())
 
 
-def poster(pw, ph, focus, cid):
-    pad, L = 8, 'ListItem.'
-    has = 'Control.HasFocus(%d)' % cid
-    s = ''
-    if focus:
-        s += img(0, 0, pw + 16, ph + 16, 'round.png', GLOW, 20, vis=has)
-    s += img(pad, pad, pw, ph, 'round.png', PANEL, 20)
-    s += img(pad, pad, pw, ph, '$INFO[ListItem.Art(poster)]', diffuse='postermask.png', aspect='scale', bg=True)
-    s += img(pad + 8, pad + 8, pw - 16, 38, 'round.png', 'E610191C', 18, vis='!String.IsEmpty(ListItem.Property(badge))')
-    s += label(pad + 16, pad + 8, pw - 32, 38, '$INFO[ListItem.Property(badge)]', 'font10', GLOW, 'center')
-    s += label(pad + 2, ph + 20, pw - 4, 36, '$INFO[ListItem.Label]', 'font12', TEXT if focus else SOFT, scroll=focus)
-    return s
+def to_content(d, ids):
+    return ''.join('<on%s condition="Control.IsVisible(%d)">%d</on%s>' % (d, i, i, d) for i in ids)
 
 
-def pill(w, focus, cid, text='$INFO[ListItem.Label]', align='center'):
-    has = 'Control.HasFocus(%d)' % cid
-    s = img(0, 4, w - 12, 50, 'round.png', PANEL, 20)
+def slide(dx, dy=0, ms=200, on='WindowOpen'):
+    return '<animation effect="slide" start="%d,%d" end="0,0" time="%d" tween="cubic" easing="out">%s</animation>' % (dx, dy, ms, on)
+
+
+FADE = '<animation effect="fade" start="0" end="100" time="200">WindowOpen</animation>'
+
+
+def group(inner, anim='', vis=None):
+    return '<control type="group">%s%s%s\n%s</control>\n' % (box(0, 0, 1920, 1080), '<visible>%s</visible>' % vis if vis else '', anim, inner)
+
+
+def lit(x, y, w, h, cid, pad=16):
+    """The light around whatever has focus."""
+    return img(x - pad, y - pad, w + 2 * pad, h + 2 * pad, 'halo.png', 'FFFFB454', 44, vis=has(cid)) + \
+        img(x - 5, y - 5, w + 10, h + 10, 'round.png', GLOW, 20, vis=has(cid))
+
+
+def poster(pw, ph, focus, cid, pad=16, lines=2, font='font12'):
+    x, y = pad, pad
+    s = lit(x, y, pw, ph, cid) if focus else ''
+    s += img(x, y, pw, ph, 'round.png', PANEL, 20)
+    s += img(x + pw // 2 - 24, y + ph // 2 - 44, 48, 48, LP('glyph'), DIM, vis=full('more'))
+    s += label(x, y + ph // 2 + 12, pw, 40, 'Show more', 'font12', SOFT, 'center', vis=full('more'))
+    s += img(x, y, pw, ph, '$INFO[ListItem.Art(poster)]', diffuse='postermask.png', aspect='scale', bg=True)
+    s += img(x, y + ph - 104, pw, 104, 'foot.png', 'FF070C0E', vis=full('badge'))
+    s += label(x + 14, y + ph - 48, pw - 24, 40, LP('badge'), 'font10', GLOW, bold=True)
+    s += img(x + pw - 50, y + 8, 42, 42, 'disc.png', 'E610191C', vis=full('mark')) + img(x + pw - 42, y + 16, 26, 26, LP('mark'), GLOW, vis=full('mark'))
+    h = 67 if lines == 2 else 34
+    return s + label(x + 2, y + ph + 12, pw - 2, h, '$INFO[ListItem.Label]', font, TEXT if focus else SOFT, vis=empty('more'), lines=lines == 2, scroll=focus and lines == 1)
+
+
+def card(cw, ch, focus, cid, pad=16):
+    """Wide picture with the name on it."""
+    x, y = pad, pad
+    s = lit(x, y, cw, ch, cid) if focus else ''
+    s += img(x, y, cw, ch, 'round.png', PANEL, 20)
+    s += img(x + cw // 2 - 24, y + ch // 2 - 44, 48, 48, LP('glyph'), DIM, vis=full('more')) + label(x, y + ch // 2 + 12, cw, 40, 'Show more', 'font12', SOFT, 'center', vis=full('more'))
+    s += img(x, y, cw, ch, '$INFO[ListItem.Art(backdrop)]', diffuse='cardmask.png', aspect='scale', bg=True)
+    s += img(x, y + ch - 150, cw, 150, 'foot.png', 'FF070C0E', vis=empty('more'))
+    s += label(x + 18, y + ch - 86, cw - 36, 40, '$INFO[ListItem.Label]', 'font13', TEXT, vis=empty('more'), scroll=focus, bold=True)
+    s += label(x + 18, y + ch - 46, cw - 36, 34, LP('meta'), 'font10', SOFT, vis=both(empty('more'), empty('badge')))
+    s += label(x + 18, y + ch - 46, cw - 36, 34, LP('badge'), 'font10', GLOW, vis=full('badge'), bold=True)
+    return s + img(x + cw - 50, y + 8, 42, 42, 'disc.png', 'E610191C', vis=full('mark')) + img(x + cw - 42, y + 16, 26, 26, LP('mark'), GLOW, vis=full('mark'))
+
+
+def pill(w, focus, cid, icon=True, align='left', font='font12'):
+    """A rounded button. on: chosen. The icon is optional per item."""
+    f, text = has(cid), '$INFO[ListItem.Label]'
+    W = w - 12
+    s = img(0, 4, W, 54, 'pill.png', PANEL, 26) + img(0, 4, W, 54, 'pillring.png', 'FF8A6636', 26, vis=full('on'))
     if focus:
-        s += img(0, 4, w - 12, 50, 'round.png', GLOW, 20, vis=has)
-        return s + label(16, 4, w - 44, 50, text, 'font12', INK, align, vis=has) + \
-            label(16, 4, w - 44, 50, text, 'font12', TEXT, align, vis='!' + has)
-    s += img(0, 4, w - 12, 50, 'round.png', LINE, 20, vis='!String.IsEmpty(ListItem.Property(on))')
-    return s + label(16, 4, w - 44, 50, text, 'font12', TEXT, align)
+        s += img(0, 4, W, 54, 'pill.png', GLOW, 26, vis=f)
+
+    def words(color, v):
+        if not icon:
+            return label(18, 4, W - 36, 54, text, font, color, align, vis=v)
+        return img(17, 18, 26, 26, LP('glyph'), color if color != TEXT else GLOW, vis=both(full('glyph'), v)) + \
+            label(51, 4, W - 63, 54, text, font, color, vis=both(full('glyph'), v), scroll=focus) + \
+            label(20, 4, W - 40, 54, text, font, color, 'center', vis=both(empty('glyph'), v))
+    return s + (words(INK, f) + words(TEXT, '!' + f) if focus else words(TEXT, None))
 
 
 def window(controls, default, dialog=False):
     return '''<?xml version="1.0" encoding="UTF-8"?>
-<window%s><defaultcontrol always="true">%d</defaultcontrol><backgroundcolor>FF10191C</backgroundcolor>
+<window%s><defaultcontrol always="true">%d</defaultcontrol><backgroundcolor>%s</backgroundcolor>
 <coordinates><left>0</left><top>0</top></coordinates><controls>
-%s</controls></window>''' % (' type="dialog"' if dialog else '', default, controls)
+%s</controls></window>''' % (' type="dialog"' if dialog else '', default, '00000000' if dialog else BG, controls)
+
+
+def write(name, controls, default, dialog=False):
+    with open(os.path.join(XML, name), 'w', encoding='utf-8') as f:
+        f.write(window(controls, default, dialog))
 
 
 def view(v):
     return 'String.IsEqual(Window.Property(view),%s)' % v
 
 
+VIEWS = (50, 51, 52, 53, 54, 55, 56)     # grid, list, showcase, large, small, details, cards
+
 # ---------------- main window ----------------
 c = img(0, 0, 1920, 1080, 'white.png', BG)
-# showcase backdrop
+# the colours of the title in focus, faintly on the wall
+for cid, v in ((50, 'grid'), (51, 'list'), (53, 'large'), (54, 'small'), (55, 'details'), (56, 'cards'), (71, 'search')):
+    c += img(270, 0, 1650, 1080, '$INFO[Container(%d).ListItem.Art(ambient)]' % cid, '28FFFFFF', aspect='scale', vis=view(v), bg=True, fade=350)
+c += img(270, 0, 1650, 1080, 'vignette.png', BG)
 SC = view('showcase')
-c += img(620, 0, 1300, 640, '$INFO[Container(52).ListItem.Art(backdrop)]', aspect='scale', vis=SC, bg=True)
-c += img(620, 0, 700, 640, 'fadeleft.png', BG, vis=SC)
-c += img(620, 240, 1300, 402, 'fadeup.png', BG, vis=SC)
-c += img(620, 0, 1300, 220, 'fadedown.png', BG, vis=SC)
-# rail
-c += img(0, 0, 270, 1080, 'white.png', 'FF0B1214')
-c += img(34, 40, 44, 56, 'lantern.png')
-c += label(92, 40, 170, 56, 'Lantern', 'font37', TEXT)
-RI = label(36, 0, 222, 70, '$INFO[ListItem.Label]', 'font13', SOFT, vis='String.IsEmpty(ListItem.Property(on))') + \
-    img(0, 16, 6, 38, 'white.png', GLOW, vis='!String.IsEmpty(ListItem.Property(on))') + \
-    label(36, 0, 222, 70, '$INFO[ListItem.Label]', 'font13', TEXT, vis='!String.IsEmpty(ListItem.Property(on))')
-RF = img(0, 16, 6, 38, 'white.png', GLOW, vis='!String.IsEmpty(ListItem.Property(on)) + !Control.HasFocus(9000)') + \
-    img(20, 6, 236, 58, 'round.png', GLOW, 20, vis='Control.HasFocus(9000)') + \
-    label(36, 0, 212, 70, '$INFO[ListItem.Label]', 'font13', INK, vis='Control.HasFocus(9000)') + \
-    label(36, 0, 212, 70, '$INFO[ListItem.Label]', 'font13', TEXT, vis='!Control.HasFocus(9000)')
-def to_content(d, ids):
-    return ''.join('<on%s condition="Control.IsVisible(%d)">%d</on%s>' % (d, i, i, d) for i in ids)
+c += img(620, 0, 1300, 700, '$INFO[Container(52).ListItem.Art(backdrop)]', aspect='scale', vis=SC, bg=True, fade=250)
+c += img(620, 0, 800, 700, 'fadeleft.png', BG, vis=SC)
+c += img(620, 240, 1300, 462, 'fadeup.png', BG, vis=SC)
+c += img(620, 0, 1300, 240, 'fadedown.png', BG, vis=SC)
+# menu
+c += img(0, 0, 270, 1080, 'white.png', RAILBG)
+c += img(30, 40, 44, 56, 'lantern.png') + label(88, 40, 170, 56, 'Lantern', 'font37', TEXT, bold=True)
 
 
-RIGHT = to_content('right', (50, 51, 52, 78, 70, 74))
-c += container('list', 9000, 0, 150, 270, 770, 270, 70, RI, RF, RIGHT + nav(left=9001, up=9000, down=9000))
-c += label(36, 960, 220, 40, 'Left: settings', 'font10', 'FF6F8080', vis='!Control.HasFocus(9001)')
-c += label(36, 1000, 220, 40, 'Hold OK: options', 'font10', 'FF6F8080')
-gear = img(20, 6, 236, 58, 'round.png', GLOW, 20) + label(36, 0, 212, 70, '$INFO[ListItem.Label]', 'font13', INK)
-c += container('list', 9001, 0, 890, 270, 70, 270, 70, gear, gear, nav(left=9001, right=9000, up=9000, down=9000), 'Control.HasFocus(9001)').replace(
-    '<visible>Control.HasFocus(9001)</visible>', '<visible allowhiddenfocus="true">Control.HasFocus(9001)</visible><animation effect="slide" start="-270,0" end="0,0" time="160">Visible</animation>', 1)
-# header
-c += label(320, 40, 1100, 56, P('title'), 'font45', TEXT)
+def rail(focus, cid=9000):
+    f, on, off = has(cid), full('on'), empty('on')
+    text = lambda col, v, b=False: img(34, 21, 28, 28, LP('glyph'), col, vis=v) + label(80, 0, 172, 70, '$INFO[ListItem.Label]', 'font13', col, vis=v)
+    if not focus:
+        return img(0, 14, 6, 42, 'white.png', GLOW, vis=on) + text(SOFT, off) + text(TEXT, on)
+    return img(0, 14, 6, 42, 'white.png', GLOW, vis=both(on, '!' + f)) + img(14, 6, 244, 58, 'pill.png', GLOW, 26, vis=f) + \
+        text(INK, f) + text(TEXT, both(on, '!' + f)) + text(SOFT, both(off, '!' + f))
+
+
+RIGHT = to_content('right', VIEWS + (78, 70, 74, 73))
+c += container('list', 9000, 0, 150, 270, 700, 270, 70, rail(0), rail(1), RIGHT + nav(left=9001, up=9000, down=9000))
+c += img(36, 965, 22, 22, 'ic-gear.png', DIM, vis='!' + has(9001)) + label(70, 956, 190, 40, 'Left: Settings', 'font10', DIM, vis='!' + has(9001))
+c += img(36, 1005, 22, 22, 'ic-dots.png', DIM) + label(70, 996, 190, 40, 'Hold OK: more', 'font10', DIM)
+gear = img(14, 6, 244, 58, 'pill.png', GLOW, 26) + img(34, 21, 28, 28, LP('glyph'), INK) + label(80, 0, 172, 70, '$INFO[ListItem.Label]', 'font13', INK)
+c += container('list', 9001, 0, 874, 270, 70, 270, 70, gear, gear, nav(left=9001, right=9000, up=9000, down=9000), has(9001)).replace(
+    '<visible>', '<visible allowhiddenfocus="true">', 1).replace('</visible>', '</visible>' + slide(-270, ms=160, on='Visible'), 1)
+# heading
+c += label(320, 36, 1100, 60, P('title'), 'font45', TEXT, bold=True)
 c += label(1420, 40, 460, 56, P('count'), 'font12', SOFT, 'right')
-# chips: filters, or days in the calendar
+# buttons under the heading: filter, sort and whatever is switched on. Days in the calendar, groups in the categories
 CH = 'String.IsEqual(Window.Property(chips),1)'
-c += container('list', 73, 320, 116, 1580, 60, 262, 60, pill(262, 0, 73), pill(262, 1, 73),
-               nav(left=9000, right=73, up=73) + to_content('down', (50, 51, 52)), CH, 'horizontal')
+c += container('list', 73, 320, 112, 1600, 62, 228, 62, pill(228, 0, 73), pill(228, 1, 73),
+               nav(left=9000, right=73, up=73) + to_content('down', VIEWS + (74,)), CH, 'horizontal')
 c += '<control type="group" id="500">\n'
-c += container('panel', 50, 312, 200, 1600, 880, 226, 372, poster(200, 300, 0, 50), poster(200, 300, 1, 50),
-               nav(left=9000, right=50, up=73, down=50), view('grid'))
-# list view
-row = lambda f: (img(0, 4, 780, 116, 'round.png', GLOW, 20, vis='Control.HasFocus(51)') if f else '') + \
-    img(4, 8, 772, 108, 'round.png', LINE if f else PANEL, 20) + \
-    img(14, 16, 62, 92, '$INFO[ListItem.Art(poster)]', aspect='scale', bg=True) + \
-    label(94, 16, 660, 44, '$INFO[ListItem.Label]', 'font13', TEXT, scroll=bool(f)) + \
-    label(94, 62, 660, 36, '$INFO[ListItem.Property(meta)]', 'font12', SOFT) + \
-    label(500, 62, 260, 36, '$INFO[ListItem.Property(badge)]', 'font12', GLOW, 'right')
-c += container('list', 51, 320, 200, 780, 868, 780, 124, row(0), row(1), nav(left=9000, right=51, up=73, down=51), view('list'))
+TOP = 184
+to = lambda cid: nav(left=9000, right=cid, up=73, down=cid)
+c += container('panel', 50, 304, TOP, 1604, 896, 228, 396, poster(196, 294, 0, 50), poster(196, 294, 1, 50), to(50), view('grid'))
+c += container('panel', 53, 304, TOP, 1604, 896, 320, 524, poster(288, 432, 0, 53, font='font13', lines=1), poster(288, 432, 1, 53, font='font13', lines=1), to(53), view('large'))
+c += container('panel', 54, 306, TOP, 1604, 896, 160, 262, poster(132, 198, 0, 54, pad=14, lines=1, font='font10'), poster(132, 198, 1, 54, pad=14, lines=1, font='font10'), to(54), view('small'))
+c += container('panel', 56, 304, TOP, 1604, 896, 400, 238, card(368, 206, 0, 56), card(368, 206, 1, 56), to(56), view('cards'))
+c += container('panel', 55, 304, TOP, 912, 896, 228, 396, poster(196, 294, 0, 55), poster(196, 294, 1, 55), to(55), view('details'))
 
 
-def info(cid, x, y, w, lines, v):
+def row(focus):
+    f = has(51)
+    s = img(8, 4, 772, 112, 'round.png', PANEL, 20)
+    if focus:
+        s = img(-6, -10, 800, 140, 'halo.png', '90FFB454', 44, vis=f) + img(3, -1, 782, 122, 'round.png', GLOW, 20, vis=f) + img(8, 4, 772, 112, 'round.png', LINE, 20)
+    return s + img(18, 12, 64, 96, '$INFO[ListItem.Art(poster)]', diffuse='thumbmask.png', aspect='scale', bg=True) + \
+        label(104, 14, 610, 46, '$INFO[ListItem.Label]', 'font13', TEXT, scroll=bool(focus)) + \
+        label(104, 62, 470, 36, LP('meta'), 'font12', SOFT) + label(560, 62, 200, 36, LP('badge'), 'font12', GLOW, 'right') + \
+        img(730, 24, 26, 26, LP('mark'), GLOW, vis=full('mark'))
+
+
+c += container('list', 51, 312, TOP + 6, 800, 886, 800, 124, row(0), row(1), to(51), view('list'))
+
+
+def info(cid, x, y, w, lines, v, big='font45'):
     i = 'Container(%d).ListItem.' % cid
-    return label(x, y, w, 60, '$INFO[%sLabel]' % i, 'font45', TEXT, vis=v, scroll=True) + \
-        label(x, y + 66, w, 40, '$INFO[%sProperty(meta)]' % i, 'font13', GLOW, vis=v) + \
-        label(x, y + 106, w, 40, '$INFO[%sProperty(genres)]' % i, 'font12', SOFT, vis=v) + \
-        label(x, y + 160, w, lines * 36, '$INFO[%sProperty(plot)]' % i, 'font12', TEXT, vis=v, wrap=True)
+    return label(x, y, w, 60, '$INFO[%sLabel]' % i, big, TEXT, vis=v, scroll=True, bold=True) + \
+        label(x, y + 62, w, 40, '$INFO[%sProperty(meta)]' % i, 'font13', GLOW, vis=v) + \
+        label(x, y + 104, w, 40, '$INFO[%sProperty(genres)]' % i, 'font12', SOFT, vis=v) + \
+        label(x, y + 158, w, lines * 34, '$INFO[%sProperty(plot)]' % i, 'font12', TEXT, vis=v, wrap=True, auto=True)
 
 
-c += img(1130, 204, 760, 250, '$INFO[Container(51).ListItem.Art(backdrop)]', diffuse='widemask.png', aspect='scale', vis=view('list'), bg=True)
-c += info(51, 1134, 474, 750, 11, view('list'))
-c += info(52, 320, 216, 860, 6, SC)
-c += container('list', 52, 312, 680, 1600, 390, 226, 390, poster(200, 300, 0, 52), poster(200, 300, 1, 52),
-               nav(left=9000, right=52, up=73, down=52), SC, 'horizontal')
-# category tiles
-tile_i = {}
-for f in (0, 1):   # one plate per group: Kodi can't read a texture colour from an item property
-    s = img(0, 0, 306, 114, 'round.png', GLOW, 20, vis='Control.HasFocus(74)') if f else ''
-    for g, col in (('Worlds', 'FF1F4E5A'), ('Action', 'FF7A3524'), ('Feel-good', 'FF52602A'), ('Dark', 'FF4A2F52'), ('Made for', 'FF35424F')):
-        s += img(7, 7, 292, 100, 'round.png', col, 20, vis='String.IsEqual(ListItem.Property(group),%s)' % g)
-    tile_i[f] = s + label(28, 16, 256, 46, '$INFO[ListItem.Label]', 'font13', TEXT, scroll=bool(f)) + \
-        label(28, 58, 256, 34, '$INFO[ListItem.Property(group)]', 'font10', 'CCF3EEE3')
-c += container('panel', 74, 314, 130, 1590, 940, 316, 118, tile_i[0], tile_i[1], nav(left=9000, right=74, up=74, down=74), view('categories'))
+for cid, x, w, v in ((51, 1150, 740, 'list'), (55, 1256, 634, 'details')):
+    c += img(x, TOP + 14, w, 240, 'round.png', PANEL, 20, vis=view(v))
+    c += img(x, TOP + 14, w, 240, '$INFO[Container(%d).ListItem.Art(backdrop)]' % cid, diffuse='widemask.png', aspect='scale', vis=view(v), bg=True, fade=250)
+    c += info(cid, x + 4, TOP + 278, w - 8, 13, view(v), 'font37')
+c += info(52, 320, 214, 860, 8, SC)
+c += container('list', 52, 304, 662, 1604, 400, 228, 396, poster(196, 294, 0, 52), poster(196, 294, 1, 52), to(52), SC, 'horizontal')
+
+
+def tile(focus):
+    s = lit(12, 12, 290, 146, 74, 12) if focus else ''
+    for g, col in (('Worlds', 'FF1F4E5A'), ('Action', 'FF7A3524'), ('Feel-good', 'FF52602A'), ('Dark', 'FF4A2F52'), ('Made for', 'FF35424F'), ('Adults only', 'FF5A2438')):
+        s += img(12, 12, 290, 146, 'round.png', col, 20, vis='String.IsEqual(ListItem.Property(group),%s)' % g)
+    return s + img(12, 12, 290, 146, '$INFO[ListItem.Art(backdrop)]', 'B0FFFFFF', diffuse='tilemask.png', aspect='scale', bg=True) + \
+        img(12, 38, 290, 120, 'foot.png', 'FF070C0E') + label(30, 102, 256, 46, '$INFO[ListItem.Label]', 'font13', TEXT, scroll=bool(focus), bold=True)
+
+
+c += container('panel', 74, 306, TOP + 2, 1590, 894, 314, 170, tile(0), tile(1), nav(left=9000, right=74, up=73, down=74), view('categories'))
 # search
 SE = view('search')
-c += img(320, 120, 1570, 70, 'round.png', PANEL, 20, vis=SE)
-c += label(348, 120, 1050, 70, P('query'), 'font37', TEXT, vis=SE)
-c += label(348, 120, 1200, 70, 'A title, a nickname, or what it is about', 'font13', SOFT, vis=SE + ' + String.IsEmpty(Window.Property(query))')
-c += label(1300, 120, 565, 70, P('understood'), 'font12', GLOW, 'right', vis=SE)
-key = lambda f: img(3, 3, 64, 58, 'round.png', PANEL, 20) + \
-    (img(3, 3, 64, 58, 'round.png', GLOW, 20, vis='Control.HasFocus(70)') +
-     label(3, 3, 64, 58, '$INFO[ListItem.Label]', 'font13', INK, 'center', vis='Control.HasFocus(70)') +
-     label(3, 3, 64, 58, '$INFO[ListItem.Label]', 'font13', TEXT, 'center', vis='!Control.HasFocus(70)')
-     if f else label(3, 3, 64, 58, '$INFO[ListItem.Label]', 'font13', TEXT, 'center'))
-VO = SE + ' + !String.IsEmpty(Window.Property(voice))'      # Android and Google TV only
-mic = lambda f: pill(426, f, 78) + img(74, 13, 32, 32, 'mic.png', GLOW, vis='!Control.HasFocus(78)') + \
-    (img(74, 13, 32, 32, 'mic.png', INK, vis='Control.HasFocus(78)') if f else '')
-c += container('list', 78, 320, 204, 420, 58, 426, 58, mic(0), mic(1), nav(left=9000, right=71, up=78, down=70), VO)
-c += container('panel', 70, 317, 272, 430, 384, 70, 64, key(0), key(1), nav(left=9000, right=71, up=78, down=76), SE)
-wide = lambda f: pill(426, f, 76, align='left')
-c += container('list', 76, 320, 664, 420, 116, 426, 58, wide(0), wide(1), nav(left=9000, right=71, up=70, down=72), SE)
-c += label(324, 794, 400, 36, P('hint'), 'font12', SOFT, vis=SE)
-sug = lambda f: pill(426, f, 72, align='left')
-c += container('list', 72, 320, 832, 420, 232, 426, 58, sug(0), sug(1), nav(left=9000, right=71, up=76, down=72), SE)
-c += container('panel', 71, 772, 266, 1140, 810, 226, 372, poster(200, 300, 0, 71), poster(200, 300, 1, 71),
-               nav(left=70, right=71, up=77, down=71), SE)
-c += container('list', 77, 780, 202, 1130, 60, 262, 60, pill(262, 0, 77), pill(262, 1, 77),
-               nav(left=70, right=77, up=77, down=71), SE, 'horizontal')
+c += img(320, 112, 1570, 74, 'pill.png', PANEL, 26, vis=SE) + img(346, 134, 30, 30, 'ic-search.png', GLOW, vis=SE)
+c += label(396, 112, 1000, 74, P('query'), 'font37', TEXT, vis=SE)
+c += label(396, 112, 1150, 74, 'A title, a nickname, or what it is about', 'font13', SOFT, vis=both(SE, empty('query', False)))
+c += label(1300, 112, 555, 74, P('understood'), 'font12', GLOW, 'right', vis=SE)
+key = lambda f: img(3, 3, 64, 56, 'round.png', PANEL, 20) + \
+    (img(3, 3, 64, 56, 'round.png', GLOW, 20, vis=has(70)) +
+     label(3, 3, 64, 56, '$INFO[ListItem.Label]', 'font13', INK, 'center', vis=has(70)) +
+     label(3, 3, 64, 56, '$INFO[ListItem.Label]', 'font13', TEXT, 'center', vis='!' + has(70))
+     if f else label(3, 3, 64, 56, '$INFO[ListItem.Label]', 'font13', TEXT, 'center'))
+VO = both(SE, full('voice', False))      # Android and Google TV only
+c += container('list', 78, 320, 204, 426, 62, 426, 62, pill(426, 0, 78), pill(426, 1, 78), nav(left=9000, right=71, up=78, down=70), VO)
+c += container('panel', 70, 317, 276, 430, 372, 70, 62, key(0), key(1), nav(left=9000, right=71, up=78, down=76), SE)
+c += container('list', 76, 320, 656, 426, 62, 142, 62, pill(142, 0, 76, icon=False, align='center'), pill(142, 1, 76, icon=False, align='center'),
+               nav(left=9000, right=71, up=70, down=72), SE, 'horizontal')
+c += label(326, 736, 400, 36, P('hint'), 'font12', SOFT, vis=SE)
+c += container('list', 72, 320, 774, 426, 300, 426, 60, pill(426, 0, 72), pill(426, 1, 72), nav(left=9000, right=71, up=76, down=72), SE)
+c += container('list', 77, 780, 204, 1120, 62, 226, 62, pill(226, 0, 77), pill(226, 1, 77), nav(left=70, right=77, up=77, down=71), SE, 'horizontal')
+c += container('panel', 71, 764, 268, 1144, 812, 228, 396, poster(196, 294, 0, 71), poster(196, 294, 1, 71), nav(left=70, right=71, up=77, down=71), SE)
 c += '</control>\n'
-MSG = '!String.IsEmpty(Window.Property(message))'
-c += label(780, 560, 1000, 200, P('message'), 'font13', SOFT, 'center', vis=MSG, wrap=True)
-c += img(1840, 1020, 40, 40, 'lantern.png', vis='!String.IsEmpty(Window.Property(busy))')
-c += label(1500, 1016, 330, 48, 'Loading', 'font12', GLOW, 'right', vis='!String.IsEmpty(Window.Property(busy))')
-open(os.path.join(XML, 'lantern-main.xml'), 'w').write(window(c, 9000))
+# waiting, and nothing to show
+MSG, BUSY = full('message', False), full('busy', False)
+c += img(1061, 430, 72, 72, 'ic-lantern.png', DIM, vis=MSG)
+c += label(797, 530, 600, 220, P('message'), 'font13', SOFT, 'center', vis=MSG, wrap=True)
+PULSE = '<animation effect="fade" start="35" end="100" time="700" tween="sine" easing="inout" pulse="true" condition="true">Conditional</animation>'
+WAIT = both(BUSY, empty('count', False))
+c += img(1066, 440, 62, 80, 'lantern.png', vis=WAIT, anim=PULSE) + label(797, 536, 600, 44, 'Loading', 'font12', SOFT, 'center', vis=WAIT)
+c += img(1852, 1024, 28, 36, 'lantern.png', vis=both(BUSY, full('count', False)), anim=PULSE)
+write('lantern-main.xml', c, 9000)
 
 # ---------------- title page ----------------
 d = img(0, 0, 1920, 1080, 'white.png', BG)
-d += img(420, 0, 1500, 620, P('backdrop'), aspect='scale', bg=True)
-d += img(420, 0, 800, 620, 'fadeleft.png', BG) + img(420, 220, 1500, 402, 'fadeup.png', BG)
-d += img(80, 80, 340, 510, 'round.png', PANEL, 20) + img(80, 80, 340, 510, P('poster'), diffuse='postermask.png', aspect='scale', bg=True)
-d += label(470, 80, 1340, 64, P('name'), 'font45', TEXT, scroll=True)
-d += label(470, 146, 1300, 40, P('other'), 'font12', SOFT)
-d += label(470, 190, 1300, 44, P('meta'), 'font13', GLOW)
-d += label(470, 234, 1300, 40, P('genres'), 'font12', SOFT)
-d += label(470, 290, 1100, 216, P('plot'), 'font12', TEXT, wrap=True)
-b = lambda f: pill(272, f, 200)
-d += container('list', 200, 470, 530, 1400, 60, 272, 60, b(0), b(1), nav(left=200, right=200, up=200, down=210), None, 'horizontal')
-t = lambda f: pill(272, f, 210)
-d += container('list', 210, 80, 624, 1100, 60, 272, 60, t(0), t(1), nav(left=210, right=210, up=200, down=211), None, 'horizontal')
-d += container('list', 211, 72, 696, 1800, 380, 226, 380, poster(200, 300, 0, 211), poster(200, 300, 1, 211),
-               nav(left=211, right=211, up=210, down=211), None, 'horizontal')
+d += img(420, 0, 1500, 640, P('backdrop'), aspect='scale', bg=True)
+d += img(420, 0, 1100, 640, 'fadeleft.png', BG) + img(420, 200, 1500, 442, 'fadeup.png', BG)
+d += img(56, 56, 388, 558, 'halo.png', '60000000', 44) + img(80, 80, 340, 510, 'round.png', PANEL, 20) + img(80, 80, 340, 510, P('poster'), diffuse='postermask.png', aspect='scale', bg=True)
+d += label(470, 72, 1360, 66, P('name'), 'font45', TEXT, scroll=True, bold=True)
+d += label(470, 138, 1300, 40, P('other'), 'font12', SOFT)
+d += label(470, 184, 1300, 44, P('meta'), 'font13', GLOW)
+d += label(470, 228, 1300, 40, P('genres'), 'font12', SOFT)
+d += label(470, 284, 1080, 170, P('plot'), 'font12', TEXT, wrap=True, auto=True)
+d += img(470, 470, 26, 26, P('stateglyph'), GLOW, vis=full('state', False)) + label(508, 462, 1000, 42, P('state'), 'font12', GLOW)
+d += container('list', 200, 470, 526, 1420, 62, 272, 62, pill(272, 0, 200), pill(272, 1, 200), nav(left=200, right=200, up=200, down=210), None, 'horizontal')
+d += container('list', 210, 80, 624, 1100, 62, 272, 62, pill(272, 0, 210), pill(272, 1, 210), nav(left=210, right=210, up=200, down=211), None, 'horizontal')
+d += container('list', 211, 64, 688, 1840, 392, 228, 392, poster(196, 294, 0, 211), poster(196, 294, 1, 211), nav(left=211, right=211, up=210, down=211), None, 'horizontal')
 d += label(560, 820, 800, 60, P('rowmessage'), 'font13', SOFT, 'center')
-open(os.path.join(XML, 'lantern-title.xml'), 'w').write(window(d, 200, True))
+write('lantern-title.xml', d, 200, True)
 
+# ---------------- pop-out menus ----------------
+SHADE = group(img(0, 0, 1920, 1080, 'white.png', '66060A0C') + img(620, 0, 1300, 1080, 'fadeleft.png', 'D9060A0C', flip=True), FADE)
+X, W = 1190, 730
+
+
+def line(focus, cid, w, h=88, icon=True, side=210):
+    """One choice: picture or icon, name, a note under it, and a value or tick on the right."""
+    f, s = has(cid), ''
+    if focus:
+        s += img(0, 3, w, h - 6, 'round.png', LINE, 20, vis='!' + f) + img(0, 3, w, h - 6, 'round.png', GLOW, 20, vis=f)
+    lx = 92 if icon else 24
+
+    def words(main, note, tint, v):
+        room = w - lx - 70
+        out = label(lx, 0, room, h, '$INFO[ListItem.Label]', 'font13', main, vis=both(empty('note'), empty('value'), v), scroll=bool(focus))
+        out += label(lx, 0, room - side, h, '$INFO[ListItem.Label]', 'font13', main, vis=both(empty('note'), full('value'), v), scroll=bool(focus))
+        out += label(lx, 9, room, 40, '$INFO[ListItem.Label]', 'font13', main, vis=both(full('note'), v), scroll=bool(focus))
+        out += label(lx, 46, room, 32, LP('note'), 'font10', note, vis=both(full('note'), v), scroll=bool(focus))
+        out += label(w - side - 84, 0, side + 60, h, LP('value'), 'font12' if icon else 'font10', tint if icon else note, 'right', vis=both(empty('on'), v))
+        out += img(w - 56, h // 2 - 15, 30, 30, 'ic-check.png', tint, vis=both(full('on'), v))
+        if icon:
+            out += img(30, h // 2 - 19, 38, 38, LP('glyph'), tint, vis=v)
+        return out
+    s += words(INK, 'FF4A3A1C', INK, f) + words(TEXT, SOFT, GLOW, '!' + f) if focus else words(TEXT, SOFT, GLOW, None)
+    if icon:
+        s += img(24, h // 2 - 25, 50, 50, '$INFO[ListItem.Art(icon)]', aspect='keep')
+    return s
+
+
+p = img(X, 0, W, 1080, 'white.png', 'FF131E22') + img(X, 0, 3, 1080, 'white.png', LINE)
+p += img(X + 40, 48, 104, 156, P('poster'), diffuse='thumbmask.png', aspect='scale', vis=full('poster', False), bg=True)
+p += label(X + 172, 64, 520, 80, P('heading'), 'font37', TEXT, vis=full('poster', False), scroll=True, bold=True) + label(X + 172, 136, 520, 40, P('sub'), 'font12', GLOW, vis=full('poster', False))
+p += label(X + 40, 76, 650, 66, P('heading'), 'font45', TEXT, vis=empty('poster', False), bold=True) + label(X + 40, 144, 650, 60, P('sub'), 'font12', SOFT, vis=empty('poster', False))
+p += container('list', 400, X + 24, 236, W - 48, 804, W - 48, 88, line(0, 400, W - 48), line(1, 400, W - 48), nav(left=400, right=400, up=400, down=400))
+write('lantern-sheet.xml', SHADE + group(p, slide(W)), 400, True)
+
+# ---------------- filters ----------------
+X, W = 1000, 920
+p = img(X, 0, W, 1080, 'white.png', 'FF131E22') + img(X, 0, 3, 1080, 'white.png', LINE)
+p += label(X + 40, 44, 460, 66, 'Filter and sort', 'font45', TEXT, bold=True) + label(X + 500, 52, 380, 56, P('count'), 'font12', GLOW, 'right')
+p += img(X + 416, 132, W - 416, 948, 'white.png', 'FF0E171A')
+
+
+def kind(focus):
+    f = has(410)
+    s = (img(0, 3, 376, 84, 'round.png', LINE, 20, vis='!' + f) + img(0, 3, 376, 84, 'round.png', GLOW, 20, vis=f)) if focus else ''
+    words = lambda a, b, t, v: img(24, 27, 34, 34, LP('glyph'), t, vis=v) + label(78, 9, 280, 40, '$INFO[ListItem.Label]', 'font13', a, vis=v) + \
+        label(78, 46, 280, 32, LP('value'), 'font10', b, vis=both(empty('on'), v)) + label(78, 46, 280, 32, LP('value'), 'font10', t, vis=both(full('on'), v), scroll=bool(focus), bold=True)
+    return s + (words(INK, 'FF4A3A1C', INK, f) + words(TEXT, SOFT, GLOW, '!' + f) if focus else words(TEXT, SOFT, GLOW, None))
+
+
+p += container('list', 410, X + 20, 136, 380, 792, 380, 88, kind(0), kind(1), nav(left=410, right=411, up=412, down=412))
+p += label(X + 448, 142, 440, 40, P('help'), 'font12', SOFT)
+p += container('list', 411, X + 432, 190, 472, 876, 472, 73, line(0, 411, 472, 73, False, 90), line(1, 411, 472, 73, False, 90), nav(left=410, right=411, up=411, down=411))
+p += container('list', 412, X + 24, 976, 380, 66, 190, 66, pill(190, 0, 412, icon=False, align='center'), pill(190, 1, 412, icon=False, align='center'), nav(left=412, right=411, up=410, down=410), None, 'horizontal')
+write('lantern-filter.xml', group(img(620, 0, 1300, 1080, 'fadeleft.png', 'B0060A0C', flip=True), FADE) + group(p, slide(W)), 410, True)
 
 # ---------------- connect with a phone ----------------
-e = img(0, 0, 1920, 1080, 'white.png', BG)
-e += img(180, 200, 660, 660, 'round.png', 'FFFFFFFF', 20) + img(200, 220, 620, 620, P('qr'), aspect='keep')
-e += label(920, 200, 860, 64, 'Connect accounts', 'font45', TEXT)
-e += label(920, 290, 860, 330, '1.  Put your phone on the same Wi-Fi as this device.[CR]2.  Scan the code with its camera and open the link.[CR]'
-           '3.  Connect AniList, MyAnimeList or Kitsu there.[CR][CR]Lantern never asks for your password.', 'font13', TEXT, wrap=True)
-e += label(920, 640, 860, 36, 'No camera? Type this address in the phone browser:', 'font12', SOFT)
-e += label(920, 680, 860, 44, P('address'), 'font13', TEXT)
-e += label(920, 740, 860, 44, P('status'), 'font13', GLOW)
-q = lambda f: pill(272, f, 300)
-e += container('list', 300, 920, 804, 272, 60, 272, 60, q(0), q(1), nav(left=300, right=300, up=300, down=300))
-open(os.path.join(XML, 'lantern-connect.xml'), 'w').write(window(e, 300, True))
+e = img(0, 0, 1920, 1080, 'white.png', BG) + img(0, 0, 1920, 1080, 'vignette.png', RAILBG)
+e += img(130, 170, 760, 760, 'halo.png', '90FFB454', 44) + img(170, 210, 680, 680, 'round.png', 'FFFFFFFF', 20) + img(190, 230, 640, 640, P('qr'), aspect='keep')
+e += label(960, 210, 860, 64, 'Connect accounts', 'font45', TEXT, bold=True)
+for n, t in enumerate(('Put your phone on the same Wi-Fi as this device.', 'Scan the code with its camera and open the link.', 'Connect AniList, MyAnimeList or Kitsu there.')):
+    e += img(960, 312 + n * 76, 48, 48, 'disc.png', PANEL) + label(960, 312 + n * 76, 48, 48, str(n + 1), 'font12', GLOW, 'center', bold=True) + label(1030, 312 + n * 76, 800, 48, t, 'font13', TEXT)
+e += img(966, 556, 34, 34, 'ic-lock.png', SOFT) + label(1030, 550, 800, 48, 'Lantern never asks for your password.', 'font12', SOFT)
+e += label(960, 636, 860, 36, 'No camera? Type this address in the phone browser:', 'font12', SOFT) + label(960, 676, 900, 44, P('address'), 'font13', TEXT)
+e += img(960, 752, 28, 36, 'lantern.png', anim=PULSE) + label(1006, 748, 800, 44, P('status'), 'font13', GLOW)
+e += container('list', 300, 960, 826, 272, 62, 272, 62, pill(272, 0, 300), pill(272, 1, 300), nav(left=300, right=300, up=300, down=300))
+write('lantern-connect.xml', e, 300, True)
 
 
 # ---------------- textures ----------------
@@ -234,6 +376,167 @@ rounded(400, 600, 24, 'postermask.png')
 rounded(760, 250, 16, 'widemask.png')
 
 
+def save(a, name):
+    o = Image.new('RGBA', a.size, (255, 255, 255, 0))
+    o.putalpha(a)
+    o.save(os.path.join(MEDIA, name))
+
+
+rounded(54, 54, 27, 'pill.png')
+rounded(42, 42, 21, 'disc.png')
+rounded(736, 412, 28, 'cardmask.png')
+rounded(580, 292, 28, 'tilemask.png')
+rounded(128, 192, 18, 'thumbmask.png')
+
+
+def ring(size, r, width, name, s=4):
+    a = Image.new('L', (size * s, size * s), 0)
+    ImageDraw.Draw(a).rounded_rectangle((0, 0, size * s - 1, size * s - 1), r * s, outline=255, width=width * s)
+    save(a.resize((size, size), Image.LANCZOS), name)
+
+
+ring(54, 27, 2, 'pillring.png')
+
+
+def halo(size=120, inset=20, r=16):
+    a = Image.new('L', (size, size), 0)
+    ImageDraw.Draw(a).rounded_rectangle((inset, inset, size - inset, size - inset), r, fill=235)
+    save(a.filter(ImageFilter.GaussianBlur(9)), 'halo.png')
+
+
+halo()
+
+
+def foot(w=400, h=200, r=24):
+    """Dark at the bottom so words can be read on a picture, with the picture's round corners."""
+    a, m = Image.new('L', (w, h)), Image.new('L', (w * 4, h * 4), 0)
+    a.putdata([int(255 * min(1, (y / (h - 1)) ** 1.15)) for y in range(h) for _ in range(w)])
+    ImageDraw.Draw(m).rounded_rectangle((0, -200, w * 4 - 1, h * 4 - 1), r * 4, fill=255)
+    m = m.resize((w, h), Image.LANCZOS)
+    save(Image.composite(a, Image.new('L', (w, h), 0), m), 'foot.png')
+
+
+foot()
+
+
+def vignette(w=330, h=216):
+    """The wall gets darker away from the light at the top."""
+    a = Image.new('L', (w, h))
+    a.putdata([int(255 * max(0, min(1, .05 + .95 * (y / h) ** .8 + .25 * abs(x / w - .5)))) for y in range(h) for x in range(w)])
+    save(a, 'vignette.png')
+
+
+vignette()
+
+
+def icon(name, draw, size=64, s=8):
+    """Line icons on a 24 by 24 grid."""
+    k = size * s / 24.0
+    a = Image.new('L', (size * s, size * s), 0)
+    g = ImageDraw.Draw(a)
+
+    class Pen:
+        w = 1.9
+
+        def line(self, *pts, w=None, fill=255):
+            w = w or self.w
+            q = [(x * k, y * k) for x, y in pts]
+            g.line(q, fill=fill, width=int(w * k), joint='curve')
+            for x, y in q:
+                g.ellipse((x - w * k / 2, y - w * k / 2, x + w * k / 2, y + w * k / 2), fill=fill)
+
+        def box(self, x0, y0, x1, y1, r=2, fill=False, erase=False):
+            v = 0 if erase else 255
+            g.rounded_rectangle((x0 * k, y0 * k, x1 * k, y1 * k), r * k, fill=v if fill or erase else None, outline=v, width=int(self.w * k))
+
+        def oval(self, x, y, r, fill=False, erase=False):
+            v = 0 if erase else 255
+            g.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=v if fill or erase else None, outline=v, width=int(self.w * k))
+
+        def arc(self, x, y, r, a0, a1):
+            n = 40
+            self.line(*[(x + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), y + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)])
+
+        def shape(self, *pts, fill=255):
+            g.polygon([(x * k, y * k) for x, y in pts], fill=fill)
+    draw(Pen())
+    save(a.resize((size, size), Image.LANCZOS), 'ic-%s.png' % name)
+
+
+def star(p, x, y, r, inner=.45, n=5, fill=True):
+    pts = [(x + (r if i % 2 == 0 else r * inner) * math.sin(math.pi * i / n), y - (r if i % 2 == 0 else r * inner) * math.cos(math.pi * i / n)) for i in range(2 * n)]
+    p.shape(*pts) if fill else p.line(*(pts + pts[:1]))
+
+
+def draw_gear(p):
+    for i in range(8):
+        t = math.pi * i / 4
+        p.line((12 + 6.5 * math.cos(t), 12 + 6.5 * math.sin(t)), (12 + 8.8 * math.cos(t), 12 + 8.8 * math.sin(t)), w=3)
+    p.oval(12, 12, 6.8, fill=True)
+    p.oval(12, 12, 2.9, erase=True)
+
+
+def draw_layout(*boxes):
+    def d(p):
+        p.w = 1.4
+        p.box(1.5, 4, 22.5, 20, 2)
+        for b in boxes:
+            p.box(*b, r=.7, fill=True)
+    return d
+
+
+ICONS = {
+    'home': lambda p: (p.line((3.5, 11.5), (12, 4), (20.5, 11.5)), p.line((6, 10), (6, 20), (18, 20), (18, 10)), p.line((12, 20), (12, 15))),
+    'spark': lambda p: (star(p, 10, 13, 8, .3, 4), star(p, 19, 5, 3.6, .3, 4)),
+    'leaf': lambda p: (p.arc(20, 20, 15.5, 180, 270), p.arc(4.5, 4.5, 15.5, 0, 90), p.line((4, 20), (13, 11))),
+    'tiles': lambda p: [p.box(x, y, x + 7, y + 7, 1.6) for x in (3.5, 13.5) for y in (3.5, 13.5)],
+    'calendar': lambda p: (p.box(3.5, 5, 20.5, 20.5, 2.4), p.line((3.5, 10), (20.5, 10)), p.line((8, 3), (8, 6)), p.line((16, 3), (16, 6)), p.oval(8.2, 15, 1.4, True), p.oval(12.6, 15, 1.4, True)),
+    'bookmark': lambda p: p.line((6, 3.5), (18, 3.5), (18, 20.5), (12, 15.5), (6, 20.5), (6, 3.5)),
+    'bookmarked': lambda p: (p.shape((6, 3.5), (18, 3.5), (18, 20.5), (12, 15.5), (6, 20.5)), p.line((6, 3.5), (18, 3.5), (18, 20.5), (12, 15.5), (6, 20.5), (6, 3.5))),
+    'check': lambda p: p.line((4.5, 12.5), (10, 18), (20, 6.5), w=2.6),
+    'eye': lambda p: (p.arc(12, 20, 12.4, 220, 320), p.arc(12, 4, 12.4, 40, 140), p.oval(12, 12, 3, True)),
+    'search': lambda p: (p.oval(10.5, 10.5, 6.8), p.line((15.5, 15.5), (20.5, 20.5), w=2.4)),
+    'gear': draw_gear,
+    'dots': lambda p: [p.oval(x, 12, 2, True) for x in (5, 12, 19)],
+    'filter': lambda p: [(p.line((3.5, y), (20.5, y)), p.oval(x, y, 2.9, True), p.oval(x, y, 1.2, erase=True)) for x, y in ((15.5, 6), (8, 12), (14, 18))],
+    'sort': lambda p: (p.line((4, 6), (13, 6)), p.line((4, 12), (11, 12)), p.line((4, 18), (9, 18)), p.line((18, 5), (18, 19)), p.line((14.6, 15.6), (18, 19), (21.4, 15.6))),
+    'play': lambda p: (p.shape((7, 4.5), (19.5, 12), (7, 19.5)), p.line((7, 4.5), (19.5, 12), (7, 19.5), (7, 4.5))),
+    'plus': lambda p: (p.line((12, 4.5), (12, 19.5), w=2.4), p.line((4.5, 12), (19.5, 12), w=2.4)),
+    'minus': lambda p: p.line((4.5, 12), (19.5, 12), w=2.4),
+    'close': lambda p: (p.line((6, 6), (18, 18), w=2.4), p.line((18, 6), (6, 18), w=2.4)),
+    'film': lambda p: (p.box(3, 5, 21, 19, 2), p.line((8, 5), (8, 19)), p.line((16, 5), (16, 19)), p.line((3, 12), (8, 12)), p.line((16, 12), (21, 12))),
+    'shelf': lambda p: (p.box(4, 4, 8.5, 20, 1), p.box(8.5, 4, 13, 20, 1), p.line((15.2, 5.4), (19.8, 19.4), w=3.6)),
+    'star': lambda p: (star(p, 12, 12.6, 9.4), p.oval(12, 12.8, 3)),
+    'clock': lambda p: (p.oval(12, 12, 9), p.line((12, 7), (12, 12.4), (15.8, 14.4))),
+    'tv': lambda p: (p.box(3, 4.5, 21, 16.5, 2), p.line((8, 20), (16, 20))),
+    'globe': lambda p: (p.oval(12, 12, 9), p.line((3, 12), (21, 12)), p.arc(4.5, 12, 11.6, -51, 51), p.arc(19.5, 12, 11.6, 129, 231)),
+    'puzzle': lambda p: (p.box(3.5, 8, 16.5, 20.5, 1.6, True), p.oval(10, 6.6, 3, True), p.oval(17.8, 14.2, 3, True)),
+    'link': lambda p: (p.arc(8, 16, 4.6, 45, 315), p.arc(16, 8, 4.6, -135, 135), p.line((9, 15), (15, 9))),
+    'bell': lambda p: (p.arc(12, 10.5, 6, 180, 360), p.line((6, 10.5), (6, 15), (4, 17.5), (20, 17.5), (18, 15), (18, 10.5)), p.line((10.5, 20.8), (13.5, 20.8))),
+    'refresh': lambda p: (p.arc(12, 12, 8, 0, 285), p.line((11.2, .9), (14.5, 4.2), (11.2, 7.5))),
+    'lock': lambda p: (p.box(5, 10.5, 19, 20.5, 2, True), p.arc(12, 9.5, 4.4, 180, 360), p.line((7.6, 9.5), (7.6, 11)), p.line((16.4, 9.5), (16.4, 11))),
+    'text': lambda p: (p.line((4, 6), (14, 6), w=2.3), p.line((9, 6), (9, 19), w=2.3), p.line((15, 12), (21, 12)), p.line((18, 12), (18, 19))),
+    'hide': lambda p: (p.arc(12, 20, 12.4, 220, 320), p.arc(12, 4, 12.4, 40, 140), p.oval(12, 12, 3, True), p.line((5, 20), (19, 4), w=2.4)),
+    'send': lambda p: (p.line((12, 16), (12, 4), w=2.2), p.line((7, 8.6), (12, 3.8), (17, 8.6), w=2.2), p.line((4.5, 15), (4.5, 20), (19.5, 20), (19.5, 15))),
+    'length': lambda p: (p.line((3, 12), (21, 12)), p.line((3, 7.5), (3, 16.5)), p.line((21, 7.5), (21, 16.5)), p.line((9, 9.8), (9, 14.2)), p.line((15, 9.8), (15, 14.2))),
+    'lantern': lambda p: (p.line((12, 1.5), (12, 4)), p.line((8.5, 4.4), (15.5, 4.4)), p.box(4.5, 6, 19.5, 18.6, 6.2), p.line((4.8, 12.3), (19.2, 12.3)), p.line((8.5, 20.2), (15.5, 20.2)), p.line((12, 20.4), (12, 22.6))),
+    'heart': lambda p: (p.oval(8, 9, 4.6, True), p.oval(16, 9, 4.6, True), p.shape((3.9, 11.2), (20.1, 11.2), (12, 20.6)), p.shape((7, 7), (17, 7), (17, 12), (7, 12))),
+    'up': lambda p: p.line((5, 15.5), (12, 8.5), (19, 15.5), w=2.6),
+    'level': lambda p: (p.line((5, 9.5), (19, 9.5), w=2.6), p.line((5, 14.5), (19, 14.5), w=2.6)),
+    'down': lambda p: p.line((5, 8.5), (12, 15.5), (19, 8.5), w=2.6),
+    'v-auto': lambda p: (star(p, 11, 13, 8.4, .3, 4), star(p, 19.4, 5, 3.4, .3, 4)),
+    'v-showcase': draw_layout((4, 6.4, 13, 8), (4, 9.2, 10, 10.4), *[(3.8 + i * 4.3, 13.4, 7 + i * 4.3, 18) for i in range(4)]),
+    'v-grid': draw_layout(*[(3.8 + i * 4.3, y, 7 + i * 4.3, y + 5) for i in range(4) for y in (6.2, 12.8)]),
+    'v-large': draw_layout(*[(4 + i * 5.8, 6.4, 8.4 + i * 5.8, 17.6) for i in range(3)]),
+    'v-small': draw_layout(*[(3.7 + i * 2.9, y, 5.6 + i * 2.9, y + 2.9) for i in range(6) for y in (6, 10.5, 15)]),
+    'v-details': draw_layout(*[(3.8 + i * 3.6, y, 6.5 + i * 3.6, y + 5) for i in range(3) for y in (6.2, 12.8)], (15.2, 6.2, 20.4, 10.4), (15.2, 12.2, 20.4, 13.2), (15.2, 15, 18.8, 16)),
+    'v-cards': draw_layout(*[(3.8 + i * 5.8, y, 8.8 + i * 5.8, y + 4.6) for i in range(3) for y in (6.6, 12.8)]),
+    'v-list': draw_layout(*[(4, y, 12, y + 2.3) for y in (6.4, 10.2, 14)], (14, 6.4, 20.4, 11), (14, 12.8, 20.4, 13.8), (14, 15.4, 18, 16.4)),
+}
+for n_, d_ in ICONS.items():
+    icon(n_, d_, size=96 if n_.startswith('v-') else 64)
+
+
 def mic(size=64, s=4):
     im = Image.new('L', (size * s, size * s), 0)
     g, k = ImageDraw.Draw(im), size * s / 64
@@ -244,7 +547,7 @@ def mic(size=64, s=4):
     g.rounded_rectangle(b(20, 56, 44, 61), int(2 * k), fill=255)
     o = Image.new('RGBA', (size, size), (255, 255, 255, 0))
     o.putalpha(im.resize((size, size), Image.LANCZOS))
-    o.save(os.path.join(MEDIA, 'mic.png'))
+    o.save(os.path.join(MEDIA, 'ic-mic.png'))
 
 
 mic()

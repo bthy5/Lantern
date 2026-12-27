@@ -1,6 +1,6 @@
 # Lantern
 
-A remote-friendly anime browser for Kodi 20 or later: 48 categories you can mix, three views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions.
+A remote-friendly anime browser for Kodi 20 or later: 48 categories you can mix, seven views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions.
 
 Title information and artwork come from AniList. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in any add-on you have installed.
 
@@ -33,9 +33,17 @@ For you ranks titles you have not seen: 50% how well the genres and themes fit w
 
 The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
 
+## Filters
+
+Filter opens one panel with everything in it: sorting, categories, type, airing, length, year, rating, and hiding what you have already watched. The page behind it follows along while you choose. Filters in use show as buttons under the heading, and pressing one takes it off. Holding OK on a title opens the panel too, so there is no need to scroll back up. Hiding watched titles is remembered; the other filters start fresh on each page.
+
+## Views
+
+Showcase, Poster grid, Large posters, Small posters, Posters with details, Wide cards and List with details. Settings changes every page at once; holding OK on a title changes one page.
+
 ## Settings
 
-Press left on the menu and a Settings button slides out. The view for all pages is there; holding OK on a title changes it for one page.
+Press left on the menu and a Settings button slides out.
 
 ## Voice search
 

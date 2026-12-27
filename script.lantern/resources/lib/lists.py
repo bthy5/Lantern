@@ -351,9 +351,12 @@ def recommend(history, pool, suggested=None, limit=100):
         score = .5 * fit / top + .4 * rating(m) + .1 * suggested.get(m['id'], 0) / most
         out.append((score, m, v))
     out.sort(key=lambda x: -x[0])
+    # The number compares the picks with each other: the best one gets 98%
+    out = out[:limit]
+    high, low = (out[0][0], out[-1][0]) if out else (0, 0)
     done = []
-    for score, m, v in out[:limit]:
+    for score, m, v in out:
         near = sorted(fans, key=lambda f: -f[0] ** .5 * sum(x * f[2].get(k, 0) for k, x in v.items()))[:2]
         why = ' and '.join(smart.names(f[1])[0] for f in near if smart.names(f[1]))
-        done.append((dict(m, why='Because you watched %s.' % why if why else ''), int(round(100 * score))))
+        done.append((dict(m, why='Because you watched %s.' % why if why else ''), int(round(60 + 38 * (score - low) / (high - low))) if high > low else 98))
     return done

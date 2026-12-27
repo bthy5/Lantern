@@ -8,11 +8,12 @@ DATA = tempfile.mkdtemp()
 VIS = {}
 SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true', 'view': '0'}
 PICK = {}
-CMDS, DIALOG, SHOWN, SENT = [], [], [], []
+CMDS, DIALOG, SHOWN, SENT, HEAD, ROWS = [], [], [], [], [], []
 
 class LI:
     def __init__(s, label='', label2='', offscreen=False): s.label, s.p, s.art = label, {}, {}
     def getLabel(s): return s.label
+    def setLabel(s, l): s.label = l
     def setArt(s, a): s.art.update(a)
     def setProperties(s, p):
         assert all(isinstance(v, str) for v in p.values()), p
@@ -25,6 +26,7 @@ class Ctl:
     def size(s): return len(s.items)
     def removeItem(s, i): del s.items[i]
     def selectItem(s, i): s.pos = i
+    def getListItem(s, i): return s.items[i]
     def getSelectedItem(s): return s.items[s.pos]
     def getSelectedPosition(s): return s.pos if s.items else -1
 class Win:
@@ -48,6 +50,14 @@ class Dlg:
     def notification(s, *a):
         assert re.search('My list|Saved to|could not be updated|Sign in to', a[1]), a
         CMDS.append(a)
+def choose(heading, rows, pos=0, sub='', poster='', handler=None):
+    """Stands in for a pop-out menu. With a handler, presses until -1."""
+    SHOWN[:] = [r['label'] for r in rows]; HEAD[:] = [heading, sub]; ROWS[:] = rows
+    while handler:
+        i = DIALOG.pop(0)
+        if i < 0: return -1
+        rows = handler(i); assert [r['label'] for r in rows]; ROWS[:] = rows
+    return DIALOG.pop(0)
 class Prog:
     def create(s, *a): pass
     def update(s, *a): pass
@@ -107,7 +117,7 @@ M = []
 for i, line in enumerate(RAW.split('\n')):
     e, r, f, y, ep, sc, ge, ta, d = line.split('|')
     M.append({'id': i + 1, 'idMal': 5000 + i, 'title': {'english': e, 'romaji': r, 'native': None}, 'synonyms': [], 'format': f, 'status': 'FINISHED', 'episodes': int(ep), 'duration': 24 if f == 'TV' else 110,
-      'seasonYear': int(y), 'averageScore': int(sc), 'popularity': 700000 - i * 20000, 'genres': ge.split(','), 'description': d + '<br><br>~!secret ending!~', 'coverImage': {'extraLarge': 'p:%d' % (i + 1), 'large': ''},
+      'seasonYear': int(y), 'averageScore': int(sc), 'popularity': 700000 - i * 20000, 'genres': ge.split(','), 'description': d + '<br><br>~!secret ending!~', 'coverImage': {'extraLarge': 'p:%d' % (i + 1), 'large': '', 'medium': 'p:%d' % (i + 1)},
       'bannerImage': 'b:%d' % (i + 1), 'startDate': {'year': int(y), 'month': 4, 'day': 1}, 'nextAiringEpisode': None, 'tags': [{'name': t, 'rank': 85, 'isMediaSpoiler': False} for t in ta.split(',')]})
 
 ADULT = [dict(M[0], id=900 + i, title={'english': 'Adult title %d' % i, 'romaji': None, 'native': None}, genres=['Hentai'], tags=[{'name': t, 'rank': 10, 'isMediaSpoiler': False}]) for i, t in enumerate(['Office Lady', 'Loli', 'Shota'])]
@@ -132,6 +142,8 @@ def fake_post(self, q, v, token=''):
     if 'isAdult:true' in q:
         assert v['genre_in'] == ['Hentai'] and v['tag_not_in'] == ['Loli', 'Shota']; return {'Page': {'pageInfo': {'hasNextPage': False}, 'media': ADULT}}
     out = [m for m in M if (not v.get('genre_in') or set(v['genre_in']) & set(m['genres'])) and (not v.get('tag_in') or set(v['tag_in']) & {t['name'] for t in m['tags']})]
+    if v.get('format_in'): out = [m for m in out if m['format'] in v['format_in']]
+    if v.get('averageScore_greater'): out = [m for m in out if m['averageScore'] > v['averageScore_greater']]
     if v.get('search'): out = [m for m in M if v['search'].lower() in m['title']['english'].lower()]
     return {'Page': {'pageInfo': {'hasNextPage': False}, 'media': out}}
 
@@ -139,6 +151,7 @@ def fake_post(self, q, v, token=''):
 FD = '/usr/share/fonts/opentype/inter/'
 SIZE = {'font10': 23, 'font12': 25, 'font13': 30, 'font37': 37, 'font45': 45}
 FONT = {k: ImageFont.truetype(FD + 'Inter-Regular.otf', n) for k, n in SIZE.items()}
+BOLD = {k: ImageFont.truetype(FD + 'Inter-SemiBold.otf', n) for k, n in SIZE.items()}
 MEDIA = ROOT + '/resources/skins/Default/media/'
 
 def art(key, w, h):
@@ -150,9 +163,9 @@ def art(key, w, h):
         y = h * (.55 + k * .12); d.polygon([(0, h), (0, y + R.random() * h * .1), (w * R.random(), y - h * .12), (w, y + R.random() * h * .1), (w, h)], fill=c(.24 - k * .05, .4, .04 * k))
     return im.convert('RGBA')
 
-def draw(win, focus, path, items=None):
+def draw(win, focus, path, items=None, under=None):
     T = ET.parse(ROOT + '/resources/skins/Default/1080i/' + win.xml).getroot()
-    im = Image.new('RGBA', (1920, 1080), 'black')
+    im = Image.open(under).convert('RGBA') if under else Image.new('RGBA', (1920, 1080), 'black')
     def val(s, li):
         def one(m):
             k = m.group(1)
@@ -185,7 +198,7 @@ def draw(win, focus, path, items=None):
             t = e.find('texture'); src = val(t.text, li)
             if not src: return
             if re.match(r'[pb]:\d', src):
-                p = art(src, w, h)
+                p = art(src, w, h) if w < 1500 or h > w or 'b:' in src else art(src, 100, 142).resize((w, w * 142 // 100), Image.BILINEAR).crop((0, w // 3, w, w // 3 + h))      # the small cover, stretched as Kodi does
             else:
                 p = Image.open(src if os.path.isabs(src) else MEDIA + src).convert('RGBA'); b = int(t.get('border') or 0)
                 if b:
@@ -197,14 +210,16 @@ def draw(win, focus, path, items=None):
                     p = q
                 else: p = p.resize((w, h))
             from PIL import ImageChops
+            if t.get('flipx'): p = p.transpose(Image.FLIP_LEFT_RIGHT)
             if t.get('diffuse'): p.putalpha(ImageChops.multiply(p.getchannel('A'), Image.open(MEDIA + t.get('diffuse')).resize((w, h)).getchannel('A')))
             if t.get('colordiffuse'): p = ImageChops.multiply(p, Image.new('RGBA', p.size, col(t.get('colordiffuse'))))
             put(p, x0, y0, clip)
         elif k in ('label', 'textbox'):
             s = val(e.findtext('label'), li)
+            b = s.startswith('[B]'); s = s.replace('[B]', '').replace('[/B]', '')
             if not s: return
-            F = FONT[e.findtext('font')]; p = Image.new('RGBA', (w, h)); d = ImageDraw.Draw(p); C = col(e.findtext('textcolor')); al = e.findtext('align')
-            if k == 'label':
+            F = (BOLD if b else FONT)[e.findtext('font')]; many = e.findtext('wrapmultiline'); p = Image.new('RGBA', (w, h)); d = ImageDraw.Draw(p); C = col(e.findtext('textcolor')); al = e.findtext('align')
+            if k == 'label' and not many:
                 if F.getlength(s) > w:
                     while F.getlength(s + '...') > w: s = s[:-1]
                     s += '...'
@@ -217,6 +232,9 @@ def draw(win, focus, path, items=None):
                         if F.getlength(cur + ' ' + wd) > w: L.append(cur); cur = wd
                         else: cur = (cur + ' ' + wd).strip()
                     L.append(cur)
+                L = [x for x in L if x or not many]
+                if many and len(L) > 2:
+                    L = L[:2]; L[1] += '...'
             for ln in L:
                 lw = F.getlength(ln); d.text(({'left': 0, 'center': (w - lw) / 2, 'right': w - lw}[al], y), ln, font=F, fill=C); y += SIZE[e.findtext('font')] * 1.35
             put(p, x0, y0, clip)

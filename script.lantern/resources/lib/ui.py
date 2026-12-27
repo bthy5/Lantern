@@ -13,13 +13,16 @@ import xbmcvfs
 from . import accounts
 from . import addons
 from . import api as api_mod
+from . import choice
 from . import foryou
 from . import lists
+from . import panels
 from . import phone
 from . import qr
 from . import smart
 from . import update
 from . import voice
+from .panels import glyph, row
 
 ADDON = xbmcaddon.Addon()
 PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
@@ -28,11 +31,16 @@ MAL_FILE = foryou.mal_file(DATA)
 BACK, MENU = (9, 10, 92), 117
 FORMAT = {'TV': 'TV', 'TV_SHORT': 'Short', 'MOVIE': 'Movie', 'OVA': 'OVA', 'ONA': 'Web', 'SPECIAL': 'Special', 'MUSIC': 'Music'}
 LISTS = ('mylist', 'watched', 'foryou')       # sorted and filtered here, not by AniList
-RATE = [('Loved it', 95), ('Liked it', 80), ('It was okay', 60), ('Did not like it', 30), ('Skip rating', 0)]
-RAIL = [('home', 'Home'), ('foryou', 'For you'), ('season', 'This season'), ('categories', 'Categories'), ('calendar', 'Calendar'), ('mylist', 'My list'), ('watched', 'Watched'),
-        ('search', 'Search')]
-VIEWS = [('Showcase', 'showcase'), ('Poster grid', 'grid'), ('List with details', 'list')]
-VIEW_ID = {'showcase': 52, 'grid': 50, 'list': 51}
+RATE = [('Loved it', 95, 'heart'), ('Liked it', 80, 'up'), ('It was okay', 60, 'level'), ('Did not like it', 30, 'down'), ('Skip rating', 0, 'minus')]
+RAIL = [('home', 'Home', 'home'), ('foryou', 'For you', 'spark'), ('season', 'This season', 'leaf'), ('categories', 'Categories', 'tiles'), ('calendar', 'Calendar', 'calendar'),
+        ('mylist', 'My list', 'bookmark'), ('watched', 'Watched', 'check'), ('search', 'Search', 'search')]
+TITLE = {k: n for k, n, _ in RAIL}
+VIEWS = [('Showcase', 'showcase', 'One title large, with its story'), ('Poster grid', 'grid', 'Seven to a row'), ('Large posters', 'large', 'Five to a row, easy to see from the sofa'),
+         ('Small posters', 'small', 'Ten to a row, for long lists'), ('Posters with details', 'details', 'The story of the one in focus beside them'),
+         ('Wide cards', 'cards', 'Landscape pictures with the name on them'), ('List with details', 'list', 'Names in full, one under the other')]
+VIEW_ID = {'showcase': 52, 'grid': 50, 'list': 51, 'large': 53, 'small': 54, 'details': 55, 'cards': 56}
+VIEW_SETTING = {'1': 'showcase', '2': 'grid', '3': 'list', '4': 'large', '5': 'small', '6': 'details', '7': 'cards'}
+GROUPS = ['Worlds', 'Action', 'Feel-good', 'Dark', 'Made for', 'Adults only']
 TRY = ['funny isekai', 'sad romance movie', 'like Death Note', '90s space', 'cooking']
 
 
@@ -89,6 +97,10 @@ def title_of(m):
     return t.get(first) or t.get(second) or t.get('native') or 'Untitled'
 
 
+def clock(t):
+    return time.strftime('%I:%M %p', t).lstrip('0')
+
+
 def meta_of(m):
     bits = [FORMAT.get(m.get('format'), '')]
     if smart.year_of(m):
@@ -109,21 +121,47 @@ def plot_of(m):
     return why + (api_mod.clean(m.get('description')) or 'No synopsis yet.')
 
 
-def item(m, badge=''):
-    li = xbmcgui.ListItem(title_of(m), offscreen=True)
+def pictures(m):
     cover = m.get('coverImage') or {}
-    li.setArt({'poster': cover.get('extraLarge') or cover.get('large') or '',
-               'backdrop': m.get('bannerImage') or cover.get('extraLarge') or ''})
+    big = cover.get('extraLarge') or cover.get('large') or ''
+    # the smallest cover, stretched over the wall, is a soft wash of the title's colours
+    return {'poster': big, 'backdrop': m.get('bannerImage') or big, 'ambient': cover.get('medium') or big.replace('/cover/large/', '/cover/small/').replace('/cover/medium/', '/cover/small/')}
+
+
+def item(m, badge='', mark=''):
+    li = xbmcgui.ListItem(title_of(m), offscreen=True)
+    li.setArt(pictures(m))
     li.setProperties({'id': str(m['id']), 'meta': meta_of(m), 'genres': '  \u00b7  '.join((m.get('genres') or [])[:5]),
-                      'plot': plot_of(m), 'badge': badge})
+                      'plot': plot_of(m), 'badge': badge, 'mark': glyph(mark)})
     return li
 
 
-def plain(text, **props):
+def plain(text, icon='', **props):
     li = xbmcgui.ListItem(text, offscreen=True)
-    if props:
-        li.setProperties({k: str(v) for k, v in props.items()})
+    li.setProperties(dict({k: str(v) for k, v in props.items()}, glyph=glyph(icon)))
     return li
+
+
+def ask(m, heading, rows, **k):
+    """A menu that shows which title it is about."""
+    return panels.choose(title_of(m), rows, sub=heading, poster=pictures(m)['poster'], **k)
+
+
+def tell(text):
+    xbmcgui.Dialog().notification('Lantern', text, xbmcgui.NOTIFICATION_INFO, 2500, False)
+
+
+def rate(m, store):
+    """Asks how it was and marks it as watched. True if anything changed."""
+    have = store.d['watched'].get(str(m['id']))
+    rows = [row(n, g, on=bool(have) and have.get('score') == v) for n, v, g in RATE] + ([row('Remove from Watched', 'close')] if have else [])
+    i = ask(m, 'How was it?', rows)
+    if i < 0:
+        return False
+    store.mark(m, RATE[i][1] if i < len(RATE) else None)
+    if i < len(RATE):
+        background(report, m, RATE[i][1])
+    return True
 
 
 def background(fn, *a):
@@ -166,7 +204,7 @@ def watch(media, store):
     found.sort(key=lambda a: a['id'] != last)      # the one used last goes first
     rows = [('addon', a) for a in found if a['id'] == last] + [('link', l) for l in links] + [('official', l) for l in official]
     rows += [('addon', a) for a in found if a['id'] != last] + [('more', None)]
-    i = pick('Watch', rows)
+    i = pick(media, 'Watch with', rows)
     if i < 0:
         return None
     if rows[i][0] == 'more':
@@ -175,7 +213,7 @@ def watch(media, store):
         if not rows:
             xbmcgui.Dialog().ok('Other add-ons', 'Kodi has no other add-ons that can be opened.')
             return None
-        i = pick('Other add-ons', rows)
+        i = pick(media, 'Other add-ons', rows)
         if i < 0:
             return None
     kind, x = rows[i]
@@ -186,7 +224,7 @@ def watch(media, store):
         return lambda: addons.send(x, title, movie, [title] + smart.names(media), smart.year_of(media))
     url = x['url']
     if kind == 'official':      # needs a web browser, which many TVs do not have
-        i = xbmcgui.Dialog().select('Official site', ['Open in a web browser', 'Show the address'])
+        i = ask(media, 'Official site', [row('Open in a web browser', 'globe', 'Needs a browser on this device'), row('Show the address', 'text', 'To open on your phone')])
         if i < 0:
             return None
         if i == 1:
@@ -200,18 +238,18 @@ def watch(media, store):
     return None
 
 
-def pick(heading, rows):
+def pick(media, heading, rows):
     out = []
     for kind, x in rows:
-        name, note, icon = {'addon': lambda: (x['name'], 'Search in this Kodi add-on', x['icon']),
-                            'link': lambda: (x['site'], 'Streaming service', x.get('icon') or 'DefaultNetwork.png'),
-                            'official': lambda: ('Official site' + (' (%s)' % x['language'] if x.get('language') else ''),
-                                                 urllib.parse.urlparse(x['url']).netloc, 'DefaultNetwork.png'),
-                            'more': lambda: ('Other add-ons', 'Program and music add-ons', 'DefaultAddon.png')}[kind]()
-        li = xbmcgui.ListItem(name, note, offscreen=True)
-        li.setArt({'icon': icon, 'thumb': icon})
-        out.append(li)
-    return xbmcgui.Dialog().select(heading, out, useDetails=True)
+        if kind == 'addon':
+            out.append(row(x['name'], '' if x['icon'] else 'puzzle', 'Searches this add-on for the title', art=x['icon']))
+        elif kind == 'link':
+            out.append(row(x['site'], '' if x.get('icon') else 'tv', 'Streaming service', art=x.get('icon') or ''))
+        elif kind == 'official':
+            out.append(row('Official site' + (' (%s)' % x['language'] if x.get('language') else ''), 'globe', urllib.parse.urlparse(x['url']).netloc))
+        else:
+            out.append(row('Other add-ons', 'dots', 'Program and music add-ons'))
+    return ask(media, heading, out)
 
 
 class TitleWindow(xbmcgui.WindowXMLDialog):
@@ -221,10 +259,10 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
     def onInit(self):
         if getattr(self, 'ready', False):
             return
-        self.ready, self.alive, self.row, self.tab = True, True, [], 0
+        self.ready, self.alive, self.row, self.tab, self.library, self.buttons = True, True, [], 0, None, []
         self.show_media(self.media)
         self.fill_buttons()
-        self.getControl(210).addItems([plain('Watch order'), plain('More like this')])
+        self.getControl(210).addItems([plain('Watch order', 'sort', on='1'), plain('More like this', 'spark')])
         self.setFocusId(200)
         background(self.load)
 
@@ -238,16 +276,33 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
                      'poster': cover.get('extraLarge') or cover.get('large') or '',
                      'backdrop': m.get('bannerImage') or ''}.items():
             self.setProperty(k, v)
+        self.show_state()
+
+    def show_state(self):
+        """One line above the buttons: the next episode, or that it has been watched."""
+        nxt, seen, text, icon = self.media.get('nextAiringEpisode') or {}, self.store.d['watched'].get(str(self.media['id'])), '', ''
+        if nxt.get('airingAt', 0) > time.time():
+            at = time.localtime(nxt['airingAt'])
+            text, icon = 'Episode %d airs %s at %s' % (nxt['episode'], time.strftime('%A' if nxt['airingAt'] - time.time() < 6 * 86400 else '%A, %B %d', at), clock(at)), 'clock'
+        elif seen:
+            text, icon = 'You have watched this' + next(('. ' + n for n, v, _ in RATE if v and v == seen.get('score')), ''), 'check'
+        self.setProperty('state', text)
+        self.setProperty('stateglyph', glyph(icon))
 
     def fill_buttons(self):
-        saved = str(self.media['id']) in self.store.d['saved']
-        self.buttons = ['library', 'where', 'trailer', 'save', 'watched']
-        c = self.getControl(200)
-        pos = max(0, c.getSelectedPosition())
+        """Watch comes first. My library and Trailer are there only when they lead somewhere."""
+        k, c = str(self.media['id']), self.getControl(200)
+        pos = c.getSelectedPosition()
+        was = self.buttons[pos] if 0 <= pos < len(self.buttons) else 'where'
+        rows = [('where', 'Watch', 'play')] + ([('library', 'My library', 'shelf')] if self.library else [])
+        rows += [('save', 'In my list', 'bookmarked') if k in self.store.d['saved'] else ('save', 'Add to my list', 'bookmark')]
+        rows += [('watched', 'Watched', 'check') if k in self.store.d['watched'] else ('watched', 'Mark watched', 'eye')]
+        rows += [('trailer', 'Trailer', 'film')] if (self.media.get('trailer') or {}).get('site') == 'youtube' else []
+        self.buttons = [b for b, _, _ in rows]
+        on = {'save': k in self.store.d['saved'], 'watched': k in self.store.d['watched']}
         c.reset()
-        c.addItems([plain('My library'), plain('Watch'), plain('Trailer'), plain('Remove from list' if saved else 'Add to my list'),
-                    plain('Watched \u2713' if str(self.media['id']) in self.store.d['watched'] else 'Mark as watched')])
-        c.selectItem(pos)
+        c.addItems([plain(n, g, on='1' if on.get(b) else '') for b, n, g in rows])
+        c.selectItem(self.buttons.index(was) if was in self.buttons else 0)
 
     def load(self):
         try:
@@ -256,10 +311,18 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
                 self.show_media(self.media)
         except api_mod.ApiError as e:
             log(str(e))
+        try:
+            self.library = find_in_library(self.media)
+        except (ValueError, KeyError, TypeError):
+            self.library = None
+        if self.alive:
+            self.fill_buttons()
         self.load_row(0)
 
     def load_row(self, tab):
         self.tab = tab
+        for n in (0, 1):
+            self.getControl(210).getListItem(n).setProperties({'on': '1' if n == tab else ''})
         c = self.getControl(211)
         c.reset()
         self.row = []
@@ -300,12 +363,8 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
             getattr(self, 'do_' + self.buttons[self.getControl(200).getSelectedPosition()])()
 
     def do_library(self):
-        self.command = find_in_library(self.media)
-        if self.command:
-            self.finish()
-        else:
-            xbmcgui.Dialog().ok('Not in your library', 'Kodi has no match for this title. Titles from your own files, or from a '
-                                'Jellyfin, Emby or Plex add-on that syncs to the Kodi library, show up here.')
+        self.command = self.library
+        self.finish()
 
     def do_where(self):
         self.command = watch(self.media, self.store)
@@ -315,7 +374,7 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
     def do_trailer(self):
         t = self.media.get('trailer') or {}
         if t.get('site') != 'youtube' or not str(t.get('id', '')).replace('-', '').replace('_', '').isalnum():
-            return xbmcgui.Dialog().ok('Trailer', 'There is no trailer listed for this title.')
+            return
         if not xbmc.getCondVisibility('System.HasAddon(plugin.video.youtube)'):
             return xbmcgui.Dialog().ok('Trailer', 'Trailers play through the YouTube add-on. Install it from the Kodi repository first.')
         self.command = 'PlayMedia(plugin://plugin.video.youtube/play/?video_id=%s)' % t['id']
@@ -326,13 +385,9 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         self.fill_buttons()
 
     def do_watched(self):
-        have = str(self.media['id']) in self.store.d['watched']
-        i = xbmcgui.Dialog().select('How was it?', [n for n, _ in RATE] + (['Remove from watched'] if have else []))
-        if i >= 0:
-            self.store.mark(self.media, RATE[i][1] if i < len(RATE) else None)
+        if rate(self.media, self.store):
             self.fill_buttons()
-            if i < len(RATE):
-                background(report, self.media, RATE[i][1])
+            self.show_state()
 
     def finish(self):
         self.alive = False
@@ -362,7 +417,7 @@ class ConnectWindow(xbmcgui.WindowXMLDialog):
         self.setProperty('qr', self.code)
         self.setProperty('address', self.page.url)
         self.setProperty('status', 'Waiting for your phone')
-        self.getControl(300).addItems([plain('Close')])
+        self.getControl(300).addItems([plain('Close', 'close')])
         self.setFocusId(300)
         background(self.wait)
 
@@ -441,7 +496,7 @@ def tell_sent(acc, sent, problems):
     else:
         return
     log(text)
-    xbmcgui.Dialog().notification('Lantern', text, xbmcgui.NOTIFICATION_INFO, 4000)
+    xbmcgui.Dialog().notification('Lantern', text, xbmcgui.NOTIFICATION_INFO, 4000, False)
 
 
 def connect():
@@ -485,6 +540,30 @@ def connect():
 KEYS = list('abcdefghijklmnopqrstuvwxyz0123456789')
 
 
+def season_of(away=0):
+    """(season, year) as AniList names them. away: how many seasons from now."""
+    now = time.localtime()
+    n = now.tm_year * 4 + (now.tm_mon - 1) // 3 + away
+    return ['WINTER', 'SPRING', 'SUMMER', 'FALL'][n % 4], n // 4
+
+
+def season_name(away=0):
+    s, y = season_of(away)
+    return '%s %d' % (s.title(), y)
+
+
+def category_art(media):
+    """A picture for each category: the best known title that is in it, each used once."""
+    out, used = {}, set()
+    best = sorted((m for m in media if m.get('bannerImage') and not smart.is_adult(m)), key=lambda m: -(m.get('popularity') or 0))
+    for name, _, _ in smart.categories():
+        hit = next((m for m in best if m['id'] not in used and smart.in_category(m, name)), None)
+        if hit:
+            used.add(hit['id'])
+            out[name] = hit['bannerImage']
+    return out
+
+
 class MainWindow(xbmcgui.WindowXML):
     command = None
 
@@ -494,14 +573,15 @@ class MainWindow(xbmcgui.WindowXML):
         self.ready, self.alive = True, True
         self.api, self.store = api_mod.Api(DATA), Store()
         self.history = lists.History(DATA, self.api)
-        self.token, self.items, self.section, self.cats = 0, [], '', []
-        self.filters, self.sort, self.next_page, self.more = {}, 'TRENDING_DESC', 1, False
-        self.query, self.results, self.all_results, self.sfilters, self.ssort = '', [], [], {}, None
-        self.day, self.schedule, self.index = 0, [], smart.Index()
+        self.token, self.items, self.section, self.group, self.art = 0, [], '', '', {}
+        self.choice, self.next_page, self.more, self.panel, self.done = choice.Choice(), 1, False, None, set()
+        self.query, self.results, self.all_results = '', [], []
+        self.schoice = choice.Choice('Best match', None)
+        self.day, self.when, self.schedule, self.index = 0, 0, [], smart.Index()
         self.getControl(70).addItems([plain(k.upper()) for k in KEYS])
-        self.getControl(76).addItems([plain('Space'), plain('Delete')])
-        self.getControl(78).addItems([plain('Voice search')])
-        self.getControl(9001).addItems([plain('Settings')])
+        self.getControl(76).addItems([plain('Space'), plain('Delete'), plain('Clear')])
+        self.getControl(78).addItems([plain('Voice search', 'mic')])
+        self.getControl(9001).addItems([plain('Settings', 'gear')])
         self.setProperty('voice', '1' if voice.available() else '')
         background(self.load_index)
         self.go('home')
@@ -511,66 +591,160 @@ class MainWindow(xbmcgui.WindowXML):
         for m in list(self.store.d['saved'].values()):
             if not smart.is_adult(m):       # these stay out of search
                 self.index.add([m])
+        self.art = category_art(self.index.media.values())
+        if self.section == 'categories' and not self.cats:
+            c = self.getControl(74)
+            for n in range(c.size()):
+                li = c.getListItem(n)
+                li.setArt({'backdrop': self.art.get(li.getLabel(), '')})
+
+    cats = property(lambda self: self.choice.d['cats'])
+    filters = property(lambda self: self.choice.filters)
+    sort = property(lambda self: self.choice.d['sort'])
 
     # ----- layout helpers -----
     def fill_rail(self):
         c = self.getControl(9000)
         pos = max(0, c.getSelectedPosition())
         c.reset()
-        c.addItems([plain(n, on='1' if k == self.section else '') for k, n in RAIL])
+        c.addItems([plain(n, g, on='1' if k == self.section else '') for k, n, g in RAIL])
         c.selectItem(pos)
 
     @property
     def view(self):
         """The view picked for this page by holding OK, else the one from Settings."""
-        chosen = {'1': 'showcase', '2': 'grid', '3': 'list'}.get(xbmcaddon.Addon().getSetting('view'))
-        return self.store.d['views'].get(self.section) or chosen or ('showcase' if self.section == 'home' else 'grid')
+        chosen = VIEW_SETTING.get(ADDON.getSetting('view'))
+        mine = self.store.d['views'].get(self.section)
+        return (mine if mine in VIEW_ID else None) or chosen or ('showcase' if self.section == 'home' else 'grid')
+
+    @property
+    def has_views(self):
+        return self.section != 'search' and not (self.section == 'categories' and not self.cats)
 
     def open_settings(self):
-        before = xbmcaddon.Addon().getSetting('view')
-        ADDON.openSettings()
-        if xbmcaddon.Addon().getSetting('view') == before:
+        """Lantern's own settings. Each press changes something at once."""
+        get, flip = ADDON.getSetting, {2: 'spoilers', 4: 'report', 5: 'alerts', 6: 'adult', 7: 'updates'}
+        before = {k: get(k) for k in ('view', 'titles', 'spoilers', 'adult')}
+        state = lambda k: 'On' if get(k) == 'true' else 'Off'
+
+        def rows():
+            names = [n for s, n in (('anilist', 'AniList'), ('mal', 'MyAnimeList'), ('kitsu', 'Kitsu')) if get(s).strip()] + (['MyAnimeList file'] if os.path.exists(MAL_FILE) else [])
+            return [row('View', 'v-' + VIEW_SETTING.get(get('view'), 'auto'), 'How titles are shown on every page', next((n for n, v, _ in VIEWS if v == VIEW_SETTING.get(get('view'))), 'Automatic')),
+                    row('Names in', 'text', 'As titles are shown and searched', 'Romaji' if get('titles') == '1' else 'English'),
+                    row('Hide synopses', 'hide', 'Keeps stories free of spoilers', state('spoilers')),
+                    row('Accounts', 'link', ', '.join(names) or 'Connect AniList, MyAnimeList or Kitsu', '%d connected' % len(names) if names else ''),
+                    row('Send Mark as watched', 'send', 'Updates the accounts you signed in to', state('report')),
+                    row('New episode alerts', 'bell', 'When a title in My list airs', state('alerts')),
+                    row('Adults-only category', 'lock', 'For viewers 18 and over', state('adult')),
+                    row('Check for updates', 'refresh', 'Each time Lantern opens', state('updates')),
+                    row('More settings', 'gear', 'Type account names by hand')]
+
+        def press(i):
+            if i == 0:
+                self.choose_view(everywhere=True)
+            elif i == 1:
+                ADDON.setSetting('titles', '0' if get('titles') == '1' else '1')
+            elif i == 3:
+                if connect():
+                    before['titles'] = None     # the lists changed: show the page again
+            elif i == 8:
+                ADDON.openSettings()
+            else:
+                ADDON.setSetting(flip[i], 'false' if get(flip[i]) == 'true' else 'true')
+            return rows()
+        panels.choose('Settings', rows(), sub='Changes are saved as you make them', handler=press)
+        if get('view') != before['view'] and before['view'] is not None:
+            self.store.d['views'] = {}      # also when it was changed under More settings
+            self.store.save()
+        if any(get(k) != v for k, v in before.items()):
+            self.refresh_page()
+
+    def refresh_page(self):
+        """Shows the page again after settings changed, staying in the menu."""
+        if self.section == 'search':
+            return self.show_results()
+        if self.section == 'categories' and not self.cats:
+            return self.show_categories()
+        self.setProperty('view', self.view)
+        if self.section in LISTS:
+            self.reload(keep_focus=True)
+        else:
+            self.render()
+
+    def choose_view(self, everywhere=False):
+        """For every page, or only for this one."""
+        auto = [row('Automatic', 'v-auto', 'Showcase on Home, posters elsewhere')] if everywhere else []
+        now = VIEW_SETTING.get(ADDON.getSetting('view')) if everywhere else self.view
+        at = next((n for n, (_, v, _) in enumerate(VIEWS) if v == now), -1) + len(auto)
+        i = panels.choose('View', auto + [row(n, 'v-' + v, note, on=v == now) for n, v, note in VIEWS], at, 'For every page' if everywhere else 'For %s' % TITLE[self.section])
+        if i < 0:
             return
-        self.store.d['views'] = {}      # a new choice there is for every page
+        if not everywhere:
+            return self.set_view(i)
+        picked = VIEWS[i - 1][1] if i else None
+        ADDON.setSetting('view', next((k for k, v in VIEW_SETTING.items() if v == picked), '0'))
+        self.store.d['views'] = {}
         self.store.save()
-        if self.section != 'search' and not (self.section == 'categories' and not self.cats):
+        if self.has_views:      # seen at once behind the menu
             self.setProperty('view', self.view)
             self.render()
 
     def go(self, section, cats=()):
-        self.section, self.cats = section, list(cats)
-        self.filters, self.day = {}, 0
-        self.sort = {'home': 'TRENDING_DESC', 'mylist': None, 'watched': None, 'foryou': None}.get(section, 'POPULARITY_DESC')
+        self.section, self.day, self.when = section, 0, 0
+        first = {'mylist': 'Last added', 'watched': 'Last added', 'foryou': 'Best match'}.get(section)
+        fixed = ('unseen',) if first else ()      # your own lists are not thinned out by what you have seen
+        self.choice = choice.Choice(first, None, cats, adults(), fixed) if first else \
+            choice.Choice(sort='TRENDING_DESC' if section == 'home' else 'POPULARITY_DESC', cats=cats, adult=adults())
+        if not first and self.store.d.get('hide_seen'):
+            self.choice.d['unseen'] = True
+        self.done = {str(m['id']) for m, e in self.history.all(self.store.d['watched']) if e['status'] == lists.DONE}
         self.items = []
         self.setProperty('message', '')
         self.setProperty('count', '')
         self.fill_rail()
+        self.setProperty('chips', '' if section == 'search' else '1')
         if section == 'categories' and not cats:
             self.token += 1
             self.setProperty('title', 'Categories')
-            self.setProperty('chips', '')
             self.setProperty('busy', '')
-            c = self.getControl(74)
-            c.reset()
-            c.addItems([plain(n, group=g) for n, g, _ in smart.categories(adults())])
             self.setProperty('view', 'categories')
+            self.group = ''
+            self.fill_chips()
+            self.show_categories()
             self.focus(74)
         elif section == 'search':
             self.token += 1
             self.setProperty('title', 'Search')
-            self.setProperty('chips', '')
             self.setProperty('busy', '')
             self.setProperty('view', 'search')
-            self.fill_search_chips()
+            self.schoice.adult = adults()
+            self.fill_chips()
             self.fill_suggestions()
             self.show_results()
             self.focus(78 if self.getProperty('voice') else 70)
         else:
-            self.setProperty('title', '  +  '.join(cats) if cats else dict(RAIL)[section])
-            self.setProperty('chips', '1')
+            self.show_title()
             self.setProperty('view', self.view)
             self.fill_chips()
             self.reload()
+
+    def show_title(self):
+        text = TITLE[self.section]
+        if self.section == 'season' and self.when:
+            text = season_name(self.when)
+        elif self.section == 'categories' and self.cats:
+            text = '  +  '.join(self.cats)
+        self.setProperty('title', text)
+
+    def show_categories(self):
+        c = self.getControl(74)
+        c.reset()
+        rows = [(n, g) for n, g, _ in smart.categories(adults()) if not self.group or g == self.group]
+        items = [plain(n, group=g) for n, g in rows]
+        for li, (n, _) in zip(items, rows):
+            li.setArt({'backdrop': self.art.get(n, '')})
+        c.addItems(items)
+        self.setProperty('count', '')
 
     def focus(self, cid):
         for _ in range(20):     # a control can't take focus until its visible state has been applied
@@ -579,89 +753,145 @@ class MainWindow(xbmcgui.WindowXML):
             xbmc.sleep(25)
         self.setFocusId(cid)
 
-    # ----- chips -----
+    # ----- the buttons under the heading -----
     def fill_chips(self):
-        c = self.getControl(73)
+        """Filter, Sort, then every filter in use. Pressing one of those takes it off again."""
+        search = self.section == 'search'
+        c, ch = self.getControl(77 if search else 73), self.schoice if search else self.choice
         pos = max(0, c.getSelectedPosition())
-        c.reset()
         if self.section == 'calendar':
-            now = time.time()
-            self.chips = list(range(7))
-            c.addItems([plain('Today' if d == 0 else time.strftime('%A', time.localtime(now + d * 86400)), on='1' if d == self.day else '') for d in self.chips])
+            days = [time.localtime(time.time() + d * 86400) for d in range(7)]
+            rows = [(d, 'Today' if not d else 'Tomorrow' if d == 1 else time.strftime('%a ', t) + str(t.tm_mday), 'calendar' if d == self.day else '', d == self.day) for d, t in enumerate(days)]
+        elif self.section == 'categories' and not self.cats:
+            groups = [g for g in GROUPS if g != 'Adults only' or adults()]
+            rows = [('', 'All', '', not self.group)] + [(g, g, '', g == self.group) for g in groups] + [('mix', 'Mix several', 'plus', False)]
         else:
-            self.chips = (['connect'] if self.section in ('watched', 'foryou') else []) + ['sort', 'mix', 'type', 'year', 'length', 'status']
-            names = {'connect': 'Connect accounts', 'sort': dict((v, k) for k, v in smart.SORTS).get(self.sort, 'Best match' if self.section == 'foryou' else 'Recently added'),
-                     'mix': 'Mix categories' if len(self.cats) < 2 else '%d categories' % len(self.cats)}
-            c.addItems([plain(names.get(k) or self.filters.get(k + '_name') or self.choices(k)[0][0],
-                              on='1' if self.filters.get(k) or (k == 'mix' and len(self.cats) > 1) else '') for k in self.chips])
-        c.selectItem(min(pos, len(self.chips) - 1))
+            tokens = ch.tokens()
+            account = [('connect', 'Accounts', 'link', False)] if self.section in ('watched', 'foryou') else []
+            first = account if account and not any(ADDON.getSetting(s).strip() for s in ('anilist', 'mal', 'kitsu')) and not os.path.exists(MAL_FILE) else []
+            rows = first + [('filter', 'Filter', 'filter', bool(tokens)), ('sort', ch.text('sort'), 'sort', False)]
+            rows += [('season', season_name(self.when), 'leaf', False)] if self.section == 'season' else []
+            rows += [] if first else account
+            rows += [((k, v), n, 'close', True) for k, v, n in tokens] + ([('clear', 'Clear all', 'refresh', False)] if len(tokens) > 1 else [])
+        self.chips = [r[0] for r in rows]
+        if c.size() == len(rows):       # the same buttons: only refresh them, so the focus stays put
+            for n, (_, text, icon, on) in enumerate(rows):
+                li = c.getListItem(n)
+                li.setLabel(text)
+                li.setProperties({'glyph': glyph(icon), 'on': '1' if on else ''})
+            return
+        c.reset()
+        c.addItems([plain(text, icon, on='1' if on else '') for _, text, icon, on in rows])
+        c.selectItem(min(pos, len(rows) - 1))
 
-    @staticmethod
-    def choices(kind):
-        return {'type': smart.TYPES, 'year': smart.year_choices(), 'length': smart.LENGTHS, 'status': smart.STATUSES}[kind]
-
-    def pick_filter(self, kind, filters):
-        """Returns True if something changed."""
-        heading = {'type': 'Type', 'year': 'Year', 'length': 'Length', 'status': 'Status'}[kind]
-        ch = self.choices(kind)
-        i = xbmcgui.Dialog().select(heading, [n for n, _ in ch])
-        if i < 0:
-            return False
-        filters[kind], filters[kind + '_name'] = ch[i][1], ch[i][0] if i else None
-        return True
-
-    def chip(self):
-        k = self.chips[self.getControl(73).getSelectedPosition()]
+    def chip(self, cid):
+        k = self.chips[self.getControl(cid).getSelectedPosition()]
+        ch = self.schoice if cid == 77 else self.choice
         if self.section == 'calendar':
             self.day = k
             self.fill_chips()
             return self.show_day()
-        if k == 'connect':
+        if self.section == 'categories' and not self.cats:
+            if k == 'mix':
+                return self.open_filters('cats')
+            self.group = k
+            self.fill_chips()
+            return self.show_categories()
+        if k == 'filter':
+            return self.open_filters()
+        if k == 'sort':
+            rows = ch.options('sort')
+            i = panels.choose('Sort by', [row(n, on=ch.has('sort', v)) for n, v, _ in rows], [v for _, v, _ in rows].index(ch.d['sort']), 'For %s' % TITLE[self.section])
+            if i < 0 or ch.has('sort', rows[i][1]):
+                return
+            ch.pick('sort', rows[i][1])
+        elif k == 'connect':
             if connect():
+                self.fill_chips()
                 self.reload(keep_focus=True)
             return
-        if k == 'sort':
-            sorts = ([('Best match' if self.section == 'foryou' else 'Recently added', None)] if self.section in LISTS else []) + [s for s in smart.SORTS if self.section not in LISTS or s[1] != 'TRENDING_DESC']
-            i = xbmcgui.Dialog().select('Sort by', [n for n, _ in sorts])
-            if i < 0:
+        elif k == 'season':
+            offs = list(range(1, -8, -1))
+            i = panels.choose('Season', [row(season_name(o), 'leaf', {1: 'Next season', 0: 'This season', -1: 'Last season'}.get(o, ''), on=o == self.when) for o in offs], offs.index(self.when), 'Shows that started then')
+            if i < 0 or offs[i] == self.when:
                 return
-            self.sort = sorts[i][1]
-        elif k == 'mix':
-            all_names = [n for n, _, _ in smart.categories(adults() or smart.ADULT in self.cats)]
-            r = xbmcgui.Dialog().multiselect('Show titles that fit all of these', all_names, preselect=[all_names.index(x) for x in self.cats])
-            if r is None:
-                return
-            self.cats = [all_names[i] for i in r]
-            self.setProperty('title', '  +  '.join(self.cats) or dict(RAIL)[self.section])
-        elif not self.pick_filter(k, self.filters):
+            self.when = offs[i]
+        elif k == 'clear':
+            ch.clear(keep_sort=True)
+        else:
+            ch.drop(*k)
+        self.filtered()
+
+    def open_filters(self, start=''):
+        """The filter panel. The page behind it changes along with every tick."""
+        search, before = self.section == 'search', self.getFocusId()
+        w = panels.FilterPanel('lantern-filter.xml', panels.PATH, 'Default', '1080i')
+        w.choice, w.changed, w.start = self.schoice if search else self.choice, self.filtered, start
+        self.panel, was = w, json.dumps(w.choice.d)
+        self.panel.setProperty('count', self.getProperty('count'))
+        w.doModal()
+        self.panel = None
+        now = w.choice.d
+        del w
+        if was == json.dumps(now) or not self.alive:
             return
+        if self.section == 'categories' and not self.cats:
+            return self.go('categories')
+        if search:
+            return
+        self.focus(before if before == 73 or self.items and before == VIEW_ID[self.view] else 73)
+
+    def filtered(self):
+        """Something in the filters changed."""
+        if self.section == 'search':
+            self.fill_chips()
+            return self.show_results()
+        if bool(self.choice.d['unseen']) != bool(self.store.d.get('hide_seen')) and 'unseen' not in self.choice.fixed:
+            self.store.d['hide_seen'] = bool(self.choice.d['unseen'])      # remembered, unlike the others
+            self.store.save()
+        if self.section == 'categories' and not self.cats and not self.panel and not self.choice.tokens():
+            return self.go('categories')        # the last category was taken off
+        self.show_title()
+        self.setProperty('view', self.view)
         self.fill_chips()
-        self.reload(keep_focus=True)
+        self.reload(keep_focus=True, soon=.45 if self.panel else 0)
+
+    def tell_count(self, text):
+        self.setProperty('count', text)
+        if self.panel:
+            self.panel.setProperty('count', text)
 
     # ----- loading and showing titles -----
-    def reload(self, keep_focus=False):
+    def reload(self, keep_focus=False, soon=0):
+        """soon: seconds to wait first, for when more changes are likely to follow."""
         self.items, self.next_page, self.more = [], 1, False
         self.getControl(VIEW_ID[self.view]).reset()
-        self.setProperty('count', '')
+        self.tell_count('')
+        self.setProperty('message', '')
         self.token += 1
-        background(self.load, self.token, not keep_focus)
+        background(self.load, self.token, not keep_focus, soon)
 
-    def load(self, token, take_focus=False):
+    def load(self, token, take_focus=False, soon=0):
+        if soon:
+            self.setProperty('busy', '1')
+            time.sleep(soon)
+            if token != self.token:
+                return
         self.setProperty('busy', '1')
         self.setProperty('message', '')
         start, msg = len(self.items), ''
         try:
             if self.section == 'mylist':
                 got = self.my_list()
-                msg = 'Nothing here yet. Open any title and choose Add to my list, or enter your AniList name in Settings.'
+                msg = 'Nothing here yet. Hold OK on any title and choose Add to my list.'
             elif self.section == 'watched':
                 got = self.watched_list()
-                msg = 'Nothing here yet. Open a title and choose Mark as watched, or use Connect accounts above.'
+                msg = 'Nothing here yet. Hold OK on a title and choose Mark as watched, or bring in your lists with Accounts above.'
             elif self.section == 'foryou':
                 got = self.for_you(token, take_focus)
                 if self.items:
                     return
-                msg = 'Lantern needs to know what you have watched. Mark a few titles as watched, or use Connect accounts above.'
+                msg = 'Lantern needs to know what you have watched. Mark a few titles as watched, or bring in your lists with Accounts above.'
             elif self.section == 'calendar':
                 t = time.localtime()
                 midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
@@ -673,13 +903,13 @@ class MainWindow(xbmcgui.WindowXML):
                         self.focus(VIEW_ID[self.view] if self.items else 73)
                 return
             else:
-                now = time.localtime()
-                season = (['WINTER', 'SPRING', 'SUMMER', 'FALL'][(now.tm_mon - 1) // 3], now.tm_year) if self.section == 'season' else None
-                got, page, more = self.api.browse(self.next_page, self.cats, self.filters, self.sort, season)
+                season = season_of(self.when) if self.section == 'season' else None
+                drop = {int(i) for i in self.done} if self.choice.d['unseen'] else ()
+                got, page, more = self.api.browse(self.next_page, self.cats, self.filters, self.sort, season, drop)
                 if token != self.token:
                     return
                 self.next_page, self.more = page, more
-                msg = 'Nothing fits all of those. Try removing a filter.'
+                msg = 'Nothing fits all of that. Take off a filter above.' if self.choice.tokens() else 'Nothing here right now.'
         except api_mod.ApiError as e:
             got, msg = [], str(e)
         except Exception:
@@ -693,7 +923,9 @@ class MainWindow(xbmcgui.WindowXML):
         have = {self.entry(m)[0]['id'] for m in self.items}
         self.items += [m for m in got if self.entry(m)[0]['id'] not in have]
         self.render(start)
-        self.setProperty('message', '' if self.items else msg)
+        if not self.items:
+            self.setProperty('message', 'Nothing fits all of that. Take off a filter above.' if self.section in LISTS and self.choice.tokens() and msg.startswith(('Nothing here', 'Lantern needs')) else msg)
+            self.tell_count('' if not self.panel else 'Nothing fits')
         if take_focus:
             self.focus(VIEW_ID[self.view] if self.items else 73)
 
@@ -701,20 +933,38 @@ class MainWindow(xbmcgui.WindowXML):
     def entry(x):
         return x if isinstance(x, tuple) else (x, '')
 
+    def dressed(self, x):
+        """A title with its badge, and a mark in the corner if it is watched or in My list."""
+        m, badge = self.entry(x)
+        k = str(m['id'])
+        mark = 'check' if k in self.done and self.section != 'watched' else 'bookmarked' if k in self.store.d['saved'] and self.section != 'mylist' else ''
+        return item(m, badge, mark)
+
     def render(self, start=0, select=None):
         c = self.getControl(VIEW_ID[self.view])
+        pos = c.getSelectedPosition()
         if start and c.size() > start:
             c.removeItem(start)     # the old "Show more" tile
         elif not start:
             c.reset()
-        c.addItems([item(*self.entry(m)) for m in self.items[start:]])
+        c.addItems([self.dressed(m) for m in self.items[start:]])
         if self.more and self.items:
-            c.addItem(plain('Show more', meta='Load the next set'))
+            c.addItem(plain('Show more', 'plus', more='1'))
         if select is not None:
             c.selectItem(select)
-        elif start:
-            c.selectItem(start if len(self.items) > start else max(0, start - 1))
-        self.setProperty('count', '%d%s titles' % (len(self.items), '+' if self.more else '') if self.items else '')
+        elif start:     # stay where the person is, or on the first new one if they pressed Show more
+            c.selectItem(max(0, min(pos, len(self.items) - 1)))
+        if self.items or not self.panel:
+            self.tell_count('%d%s title%s' % (len(self.items), '+' if self.more else '', '' if len(self.items) == 1 and not self.more else 's') if self.items else '')
+
+    def near_end(self):
+        """Loads the next titles before the person gets to the last ones."""
+        cid = self.getFocusId()
+        if self.more and self.items and self.has_views and cid == VIEW_ID[self.view] and not self.getProperty('busy') \
+                and self.getControl(cid).getSelectedPosition() >= len(self.items) - 15:
+            self.setProperty('busy', '1')
+            self.token += 1
+            background(self.load, self.token)
 
     def my_list(self):
         out = [(m, '') for m in reversed(list(self.store.d['saved'].values())) if adults() or not smart.is_adult(m)]
@@ -726,7 +976,7 @@ class MainWindow(xbmcgui.WindowXML):
 
     def arrange(self, rows):
         badge = {m['id']: b for m, b in rows}
-        keep = [m for m, _ in rows if smart.keep(m, self.filters, self.cats)]
+        keep = [m for m, _ in rows if smart.keep(m, self.filters, self.cats) and not (self.choice.d['unseen'] and str(m['id']) in self.done)]
         return [(m, badge[m['id']]) for m in smart.order(keep, self.sort)]
 
     def seen(self):
@@ -778,8 +1028,8 @@ class MainWindow(xbmcgui.WindowXML):
         extra = mine(fresh, {m['id'] for m, _ in rows})
         if extra and token == self.token and self.alive:
             self.items += extra
-            self.getControl(VIEW_ID[self.view]).addItems([item(*x) for x in extra])     # leaves the focus where it is
-            self.setProperty('count', '%d titles' % len(self.items))
+            self.getControl(VIEW_ID[self.view]).addItems([self.dressed(x) for x in extra])     # leaves the focus where it is
+            self.tell_count('%d titles' % len(self.items))
         return []
 
     def show_day(self):
@@ -789,19 +1039,13 @@ class MainWindow(xbmcgui.WindowXML):
         for s in self.schedule:
             at = time.localtime(s['airingAt'])
             if (at.tm_year, at.tm_yday) == day:
-                self.items.append((s['media'], '%s  Ep %d' % (time.strftime('%I:%M %p', at).lstrip('0'), s['episode'])))
+                self.items.append((s['media'], '%s  Ep %d' % (clock(at), s['episode'])))
         self.more = False
         self.render()
         self.setProperty('message', '' if self.items else 'Nothing airs on this day.')
 
-    def change_view(self):
-        if self.section in ('search', '') or (self.section == 'categories' and not self.cats):
-            return
-        i = xbmcgui.Dialog().select('View', [n for n, _ in VIEWS], preselect=[v for _, v in VIEWS].index(self.view))
-        if i >= 0:
-            self.set_view(i)
-
     def set_view(self, i):
+        """A view for this page only."""
         if VIEWS[i][1] == self.view:
             return
         pos = max(0, self.getControl(VIEW_ID[self.view]).getSelectedPosition())
@@ -813,26 +1057,48 @@ class MainWindow(xbmcgui.WindowXML):
             self.focus(VIEW_ID[self.view])
 
     def hold_menu(self):
-        """Holding OK, or the menu key: Watch and My list for the title in focus, then the views."""
-        cid, media = self.getFocusId(), None
-        if cid in (50, 51, 52, 71):
+        """Holding OK, or the menu key: Watch and My list for the title in focus, then what changes the page."""
+        cid, media, pos = self.getFocusId(), None, -1
+        if cid in VIEW_ID.values() or cid == 71:
             pos, rows = self.getControl(cid).getSelectedPosition(), self.results if cid == 71 else self.items
             media = self.entry(rows[pos])[0] if 0 <= pos < len(rows) else None
         if not media:
-            return self.change_view()
-        views = [] if cid == 71 else VIEWS
-        saved = str(media['id']) in self.store.d['saved']
-        i = xbmcgui.Dialog().select(title_of(media), ['Watch', 'Remove from list' if saved else 'Add to my list'] + [n for n, _ in views])
-        if i > 1:
-            self.set_view(i - 2)
-        elif i == 1:
-            self.store.toggle(media)
-            if self.section == 'mylist':
-                self.reload(keep_focus=True)
-            else:
-                xbmcgui.Dialog().notification('Lantern', '%s: %s' % ('Removed from My list' if saved else 'Added to My list', title_of(media)), xbmcgui.NOTIFICATION_INFO, 2500)
-        elif i == 0:
+            if self.has_views:
+                self.choose_view()
+            return
+        k = str(media['id'])
+        saved, seen = k in self.store.d['saved'], k in self.store.d['watched']
+        rows = [('watch', row('Watch', 'play')), ('save', row('Remove from my list', 'bookmarked') if saved else row('Add to my list', 'bookmark')),
+                ('watched', row('Watched', 'check', 'Change your rating or remove it') if seen else row('Mark as watched', 'eye'))]
+        if self.section != 'calendar':
+            rows.append(('filter', row('Filter and sort', 'filter')))
+        if cid != 71:
+            rows.append(('view', row('Change view', 'v-' + self.view, 'Now: ' + next(n for n, v, _ in VIEWS if v == self.view))))
+        i = ask(media, meta_of(media), [r for _, r in rows])
+        what = rows[i][0] if i >= 0 else ''
+        if what == 'watch':
             self.watch_now(media)
+        elif what == 'save':
+            self.store.toggle(media)
+            tell('%s: %s' % ('Removed from My list' if saved else 'Added to My list', title_of(media)))
+            self.after_mark(cid, pos)
+        elif what == 'watched':
+            if rate(media, self.store):
+                self.after_mark(cid, pos)
+        elif what == 'filter':
+            self.open_filters()
+        elif what == 'view':
+            self.choose_view()
+
+    def after_mark(self, cid, pos):
+        """My list or Watched changed: update the page, or just the corner of that one title."""
+        self.done = {str(m['id']) for m, e in self.history.all(self.store.d['watched']) if e['status'] == lists.DONE}
+        if self.section in LISTS:
+            return self.reload(keep_focus=True)
+        rows = self.results if cid == 71 else self.items
+        if 0 <= pos < len(rows) and pos < self.getControl(cid).size():
+            k = str(self.entry(rows[pos])[0]['id'])
+            self.getControl(cid).getListItem(pos).setProperties({'mark': glyph('check' if k in self.done else 'bookmarked' if k in self.store.d['saved'] else '')})
 
     def watch_now(self, media):
         self.setProperty('busy', '1')
@@ -854,29 +1120,7 @@ class MainWindow(xbmcgui.WindowXML):
         self.setProperty('hint', 'Recent searches' if recent else 'Try one of these')
         c = self.getControl(72)
         c.reset()
-        c.addItems([plain(s) for s in self.suggest])
-
-    def fill_search_chips(self):
-        c = self.getControl(77)
-        pos = max(0, c.getSelectedPosition())
-        c.reset()
-        self.schips = ['sort', 'type', 'year', 'status']
-        names = {'sort': dict((v, k) for k, v in smart.SORTS).get(self.ssort, 'Best match')}
-        c.addItems([plain(names.get(k) or self.sfilters.get(k + '_name') or self.choices(k)[0][0], on='1' if self.sfilters.get(k) else '') for k in self.schips])
-        c.selectItem(pos)
-
-    def search_chip(self):
-        k = self.schips[self.getControl(77).getSelectedPosition()]
-        if k == 'sort':
-            sorts = [('Best match', None)] + smart.SORTS[1:]
-            i = xbmcgui.Dialog().select('Sort by', [n for n, _ in sorts])
-            if i < 0:
-                return
-            self.ssort = sorts[i][1]
-        elif not self.pick_filter(k, self.sfilters):
-            return
-        self.fill_search_chips()
-        self.show_results()
+        c.addItems([plain(s, 'clock' if recent else 'spark') for s in self.suggest])
 
     def set_query(self, q):
         self.query = q[:60]
@@ -927,7 +1171,7 @@ class MainWindow(xbmcgui.WindowXML):
                 text += ' season %d' % parsed['season']
             extra = self.api.search(text)
             if parsed['cats'] and not parsed['like']:
-                extra += self.api.browse(1, parsed['cats'], {'year': parsed['years'], 'type': parsed['format']}, 'POPULARITY_DESC')[0]
+                extra += self.api.browse(1, parsed['cats'], {'year': parsed['years'], 'type': [parsed['format']] if parsed['format'] else None}, 'POPULARITY_DESC')[0]
         except api_mod.ApiError as e:
             msg = str(e)
         if token != self.token or not self.alive:
@@ -945,23 +1189,26 @@ class MainWindow(xbmcgui.WindowXML):
 
     def show_results(self):
         c = self.getControl(71)
-        self.results = smart.order([m for m in self.all_results if smart.keep(m, self.sfilters)], self.ssort)
+        ch = self.schoice
+        self.results = smart.order([m for m in self.all_results if smart.keep(m, ch.filters, ch.d['cats']) and not (ch.d['unseen'] and str(m['id']) in self.done)], ch.d['sort'])
         pos = c.getSelectedPosition()
         c.reset()
-        c.addItems([item(m) for m in self.results])
+        c.addItems([self.dressed(m) for m in self.results])
         if 0 < pos < len(self.results):
             c.selectItem(pos)
-        self.setProperty('count', '%d matches' % len(self.results) if self.results else '')
+        n = len(self.results)
+        self.tell_count('%d match%s' % (n, '' if n == 1 else 'es') if n else 'Nothing fits' if self.panel else '')
 
     # ----- input -----
     def launch(self, media):
-        before = json.dumps(self.store.d['watched'])
+        state = lambda: json.dumps([sorted(self.store.d['saved']), self.store.d['watched']])
+        before, cid = state(), self.getFocusId()
         cmd = open_title(self.api, self.store, media)
         if cmd:
             self.command = cmd
             self.quit()
-        elif self.section == 'mylist' or self.section in LISTS and before != json.dumps(self.store.d['watched']):
-            self.reload(keep_focus=True)
+        elif before != state() and (cid in VIEW_ID.values() or cid == 71):
+            self.after_mark(cid, self.getControl(cid).getSelectedPosition())
 
     def onClick(self, cid):
         try:
@@ -971,32 +1218,30 @@ class MainWindow(xbmcgui.WindowXML):
             xbmcgui.Dialog().notification('Lantern', 'That did not work. The Kodi log has the details.')
 
     def clicked(self, cid):
-        pos = self.getControl(cid).getSelectedPosition() if cid in (9000, 50, 51, 52, 70, 71, 72, 73, 74, 76, 77) else -1
+        pos = self.getControl(cid).getSelectedPosition() if cid not in (9001, 78) else -1
         if cid == 9000:
             self.go(RAIL[pos][0])
         elif cid == 9001:       # slides out when pressing left on the menu
             self.open_settings()
             self.setFocusId(9000)
-        elif cid in (50, 51, 52):
+        elif cid in VIEW_ID.values():
             if pos == len(self.items) and self.more:
                 self.token += 1
                 background(self.load, self.token)
             elif 0 <= pos < len(self.items):
                 self.launch(self.entry(self.items[pos])[0])
-        elif cid == 73:
-            self.chip()
+        elif cid in (73, 77):
+            self.chip(cid)
         elif cid == 74:
             self.go('categories', [self.getControl(74).getSelectedItem().getLabel()])
         elif cid == 70:
             self.set_query(self.query + KEYS[pos])
         elif cid == 76:
-            self.set_query(self.query[:-1] if pos else self.query + ' ')
+            self.set_query([self.query + ' ', self.query[:-1], ''][pos])
         elif cid == 78:
             self.voice_search()
         elif cid == 72:
             self.set_query(self.suggest[pos])
-        elif cid == 77:
-            self.search_chip()
         elif cid == 71 and 0 <= pos < len(self.results):
             self.store.remember(self.query)
             self.fill_suggestions()
@@ -1013,6 +1258,8 @@ class MainWindow(xbmcgui.WindowXML):
                 self.quit()
         elif a == MENU:
             self.hold_menu()
+        else:
+            self.near_end()
 
     def quit(self):
         self.alive = False
