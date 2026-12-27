@@ -152,6 +152,22 @@ def names(m):
     return [x for x in out if x]
 
 
+def plain(label):
+    """Label without Kodi's [B] and [COLOR] marks."""
+    return re.sub(r'\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|COLOR|CR)[^\]]*\]', '', label or '').strip()
+
+
+EXTRA = re.compile(r'[\[(](?:19|20)\d\d[\])]|[\[(](?:tv|movie|film|ova|ona|special|sub|dub|subbed|dubbed|sub ?[/&|+] ?dub|dual audio|hd|uncensored|'
+                   r'\d+ ?(?:eps?|episodes?))[\])]', re.I)
+
+
+def same_name(label):
+    """What must agree for two names to be one title: the words, the season, and whether it is a part."""
+    name = norm(EXTRA.sub(' ', plain(label)))
+    base, season = split_season(name)
+    return (base, season or 1, ' part ' in ' %s ' % name) if base else None
+
+
 def in_category(m, name):
     tags = {t['name'] for t in m.get('tags') or [] if (t.get('rank') or 0) >= TAG_RANK}
     genres = set(m.get('genres') or [])

@@ -32,9 +32,7 @@ def rpc(method, **params):
     return r.get('result') or {}
 
 
-def plain(label):
-    """Label without Kodi's [B] and [COLOR] marks."""
-    return re.sub(r'\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|COLOR|CR)[^\]]*\]', '', label or '').strip()
+plain = smart.plain
 
 
 def installed(contents=('video',)):
@@ -108,15 +106,7 @@ def on_screen(limit=60):
              'year': xbmc.getInfoLabel((at + 'Year') % i), 'at': i} for i in range(count)]
 
 
-EXTRA = re.compile(r'[\[(](?:19|20)\d\d[\])]|[\[(](?:tv|movie|film|ova|ona|special|sub|dub|subbed|dubbed|sub ?[/&|+] ?dub|dual audio|hd|uncensored|'
-                   r'\d+ ?(?:eps?|episodes?))[\])]', re.I)
-
-
-def same_name(label):
-    """What must agree for two names to be one title: the words, the season, and whether it is a part."""
-    name = smart.norm(EXTRA.sub(' ', plain(label)))
-    base, season = smart.split_season(name)
-    return (base, season or 1, ' part ' in ' %s ' % name) if base else None
+same_name = smart.same_name
 
 
 def exact_match(rows, names, year=0):
