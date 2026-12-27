@@ -1,7 +1,7 @@
 #!/bin/bash
 # On the pretend phone: installs the app, opens it as a phone and as a TV, and fails if it crashes or shows no titles.
 P=io.github.bthy5.lantern; mkdir -p shots
-say() { adb logcat -d -s Lantern python.stdout python.stderr AndroidRuntime:E > shots/log.txt; }
+say() { adb logcat -d -s Lantern python.stdout python.stderr AndroidRuntime:E > shots/log.txt; adb logcat -d | tail -4000 > shots/full.txt; }
 adb install -r lantern.apk || exit 1
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 wait_for() { for _ in $(seq 60); do adb logcat -d -s Lantern | grep -q "$1" && return 0; sleep 2; done; echo "::error::never saw: $1"; say; grep -E "FATAL|Error|Exception" shots/log.txt | head -5 | while read -r l; do echo "::error::$l"; done; shot failed; exit 1; }
@@ -14,7 +14,8 @@ adb shell am force-stop $P
 adb shell wm size 1920x1080; adb shell wm density 320; adb logcat -c
 adb shell am start -W -n $P/.MainActivity --es look tv
 wait_for "shown home"; sleep 10; shot tv-home
-for k in RIGHT RIGHT CENTER; do adb shell input keyevent DPAD_$k; sleep 1; done; sleep 8; shot tv-title
+for k in RIGHT RIGHT CENTER; do adb shell input keyevent DPAD_$k; sleep 1; done; sleep 8; shot tv-title; say
+adb shell dumpsys activity activities | grep -q "ResumedActivity.*$P" || { echo "::error::the app is not on screen any more"; exit 1; }
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1; for _ in 1 2 3; do adb shell input keyevent DPAD_DOWN; done; adb shell input keyevent DPAD_CENTER; sleep 6; shot tv-categories
 say
 if grep -q "FATAL EXCEPTION" shots/log.txt; then grep -A6 "FATAL EXCEPTION" shots/log.txt | while read -r l; do echo "::error::$l"; done; exit 1; fi
