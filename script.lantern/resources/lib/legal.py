@@ -2,7 +2,7 @@
 tools/build_repo.py writes PRIVACY.md from this, so change it here."""
 import os
 
-VERSION = 2         # raise it when what is shared changes, and Lantern asks again
+VERSION = 3         # raise it when what is shared changes, and Lantern asks again
 SHORT = ('To show your lists, Lantern reads them from the services you connect, and keeps a copy only on the TV, box or phone Lantern runs on. '
          'If you sign in, it can also update them with what you watch. There are no ads and no tracking.')
 POLICY = [
@@ -17,7 +17,7 @@ POLICY = [
         'AniList: the titles you search for and open, those on your lists and in your history, and those Lantern recognizes while something plays, to get their details and pictures. If you connect it, also your name or your access.',
         'MyAnimeList and Kitsu: your name or your access, only if you connect them.',
         'The Lantern helper: if you connect MyAnimeList by name, that name, which it passes to MyAnimeList. If you sign in, it passes along the one-time code and access between your device and the service. It has no database and keeps no lists, codes or access.',
-        'What you watched and how you rated it: to AniList and MyAnimeList, only after you sign in, and only while Update my accounts is on. That includes what you marked in Lantern before signing in. Adult titles are never sent.',
+        'What you watched and how you rated it: to AniList and MyAnimeList, only after you sign in, and only while Update my accounts is on. That includes what you marked in Lantern before signing in, and titles you mark as Not for me, as dropped. Keep my lists matched is off until you turn it on. It then copies what is on one of your lists to the others, starting with changes you have seen and agreed to, and sends titles you add to My list as plan to watch. Adult titles are never sent.',
         'GitHub: requests for new versions, for the address of the helper, for the catalog of titles and for the list of dubbed ones. They say nothing about you or what you watch.',
         'Voice search uses the speech service on your device, and trailers open in YouTube. Titles you watch open in the app, site or Kodi add-on you pick. Their own policies apply there.',
         'As with any website, each of these can see your internet address. The helper runs on Vercel, which keeps short-lived technical records of requests. For MyAnimeList by name, those can include the name.']),

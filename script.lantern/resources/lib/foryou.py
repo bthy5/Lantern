@@ -142,8 +142,7 @@ MOODS = [('Anything', '', ()), ('Make me laugh', 'Comedy', ('Comedy',)), ('Somet
 TIMES = [('Any length', '', None), ('One evening', 'A movie', 'movie'), ('A few evenings', 'Up to 13 episodes', (1, 13)), ('A couple of weeks', '14 to 26 episodes', (14, 26)), ('A long journey', 'Over 26 episodes', (27, 9999))]
 
 
-def series(m):
-    return {smart.split_season(smart.norm(n))[0] for n in smart.names(m)} - {''}
+series = lists.series
 
 
 def surprise(rows, pool, entries, cats=(), length=None, had=(), pick=None):

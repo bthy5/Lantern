@@ -13,12 +13,14 @@ import xbmcvfs
 from . import accounts
 from . import addons
 from . import api as api_mod
+from . import ask as ask_mod
 from . import choice
 from . import dubs
 from . import foryou
 from . import home
 from . import legal
 from . import lists
+from . import match
 from . import panels
 from . import people
 from . import phone
@@ -83,6 +85,8 @@ class Store:
         else:
             self.d['saved'][k] = {x: m.get(x) for x in m if x not in ('relations', 'recommendations', 'externalLinks', 'why')}
         self.save()
+        if k in self.d['saved'] and ADDON.getSetting('report') != 'false' and ADDON.getSetting('sync') == 'true':
+            background(plan_to_watch, m)
         return k in self.d['saved']
 
     def mark(self, m, score):
@@ -684,7 +688,7 @@ class PhoneSignIn:
             except (OSError, ValueError):
                 watched = {}
             self.acc.catch_up(service, watched, progress.Progress(DATA).d['eps'])
-            background(self.acc.send_late)
+            background(send_late)
         return accounts.LABEL[service], name
 
     def sign_out(self, service):
@@ -704,6 +708,32 @@ def report(media, score):
         return
     acc.report(media, score)
     tell_sent(acc, *acc.flush())
+
+
+def report_drop(media, seen):
+    """Sends a title that is not for them."""
+    acc = accounts.Accounts(DATA, lists.helper_address(BASE))
+    if acc.names():
+        acc.drop(media, seen)
+        acc.flush()
+
+
+def plan_to_watch(media):
+    """Sends a title added to My list."""
+    acc = accounts.Accounts(DATA, lists.helper_address(BASE))
+    if acc.names():
+        acc.plan_to_watch(media)
+        acc.flush()
+
+
+def send_late():
+    """The many that can take their time. The service leaves them alone meanwhile."""
+    acc, home_ = accounts.Accounts(DATA, lists.helper_address(BASE)), xbmcgui.Window(10000)
+    home_.setProperty('lantern.sending', '1')
+    try:
+        acc.send_late()
+    finally:
+        home_.clearProperty('lantern.sending')
 
 
 def report_seen(media, seen):
@@ -767,7 +797,7 @@ def connect():
             os.remove(code)
 
 
-KEYS = list('abcdefghijklmnopqrstuvwxyz0123456789')
+SEEK = (81, 82, 83, 84, 85)       # the search page's rows
 
 
 def season_of(away=0):
@@ -810,9 +840,9 @@ class MainWindow(xbmcgui.WindowXML):
         self.mine, self.slots = {}, []      # Home's own rows, and which of them is in which place
         self.schoice = choice.Choice('Best match', None)
         self.day, self.when, self.schedule, self.index = 0, 0, [], smart.Index()
-        self.getControl(70).addItems([plain(k.upper()) for k in KEYS])
-        self.getControl(76).addItems([plain('Space'), plain('Delete'), plain('Clear')])
-        self.getControl(78).addItems([plain('Voice search', 'mic')])
+        self.finder, self.seek, self.searched = ask_mod.Finder(self.api, DUBS), [], ('', [])
+        self.getControl(70).addItems([plain('Search', 'spark')])
+        self.getControl(78).addItems([plain('Speak', 'mic')])
         self.getControl(9001).addItems([plain('Settings', 'gear')])
         self.setProperty('voice', '1' if voice.available() else '')
         background(self.load_dubs)
@@ -839,7 +869,8 @@ class MainWindow(xbmcgui.WindowXML):
             self.setProperty('title', 'Search')
             self.setProperty('view', 'search')
             self.setProperty('query', self.query)
-            self.setProperty('understood', smart.understood(smart.parse(self.query)) if self.query else '')
+            self.setProperty('asked', '1' if self.query or self.schoice.d['cats'] else '')
+            self.finder.learn(self.entries)
             self.fill_chips()
             self.fill_suggestions()
             self.show_results()
@@ -1041,12 +1072,14 @@ class MainWindow(xbmcgui.WindowXML):
         keys = []
 
         def rows():
+            left = accounts.Accounts(DATA).late()
             names = [n for s, n in (('anilist', 'AniList'), ('mal', 'MyAnimeList'), ('kitsu', 'Kitsu')) if get(s).strip()] + (['MyAnimeList file'] if os.path.exists(MAL_FILE) else [])
             out = [('people', row('Who is watching', 'person', 'Lists, picks and accounts for each person', people.People(BASE).now['name'])),
                    ('view', row('View', 'v-' + VIEW_SETTING.get(get('view'), 'auto'), 'How titles are shown on every page', next((n for n, v, _ in VIEWS if v == VIEW_SETTING.get(get('view'))), 'Automatic'))),
                    ('titles', row('Names in', 'text', 'As titles are shown and searched', 'Romaji' if get('titles') == '1' else 'English')),
                    ('spoilers', row('Hide synopses', 'hide', 'Keeps stories free of spoilers', state('spoilers'))),
                    ('accounts', row('Accounts', 'link', ', '.join(names) or 'Connect AniList, MyAnimeList or Kitsu', '%d connected' % len(names) if names else '')),
+                   ('sync', row('Keep my lists matched', 'refresh', 'Copies what is new between AniList and MyAnimeList', '%d to go' % left if left else state('sync'))),
                    ('track', row('Keep track of episodes', 'eye', 'Notes what you play, for Continue watching', state('track'))),
                    ('report', row('Update my accounts', 'send', 'With what you watch, once you have signed in', state('report'))),
                    ('alerts', row('New episode alerts', 'bell', 'When a title in My list airs', state('alerts'))),
@@ -1070,6 +1103,12 @@ class MainWindow(xbmcgui.WindowXML):
             elif k == 'accounts':
                 if connect():
                     before['titles'] = None     # the lists changed: show the page again
+            elif k == 'sync':
+                if get('sync') == 'true':
+                    ADDON.setSetting('sync', 'false')
+                    accounts.Accounts(DATA).stop_matching()
+                else:
+                    self.match_lists()
             elif k == 'privacy':
                 xbmcgui.Dialog().textviewer('Privacy policy', legal.text())
             elif k == 'more':
@@ -1085,6 +1124,35 @@ class MainWindow(xbmcgui.WindowXML):
             self.store.save()
         if any(get(k) != v for k, v in before.items()):
             self.refresh_page()
+
+    def match_lists(self):
+        """Shows what would change on AniList and MyAnimeList, and does it if the person wants that."""
+        self.setProperty('busy', '1')
+        try:
+            for l in self.history.d['lists'].values():
+                l['at'] = 0
+            everything = self.seen(quiet=True)
+            changes, lost, instead = match.work_out(self.history, everything, self.store.d['saved'], DATA, ADDON.getSetting, lists.helper_address(BASE))
+        finally:
+            self.setProperty('busy', '')
+        if instead == match.SAME:
+            ADDON.setSetting('sync', 'true')
+            match.told(DATA)
+            instead += ' Lantern keeps them that way from now on.'
+        if instead:
+            return xbmcgui.Dialog().ok('Keep my lists matched', instead)
+        n = sum(len(r) for r in changes.values())
+        while True:
+            i = panels.choose('Keep my lists matched', [row('Make this change' if n == 1 else 'Make these %d changes' % n, 'check', 'Nothing is removed or set back'), row('See every change', 'text'), row('Not now', 'close')], sub='. '.join(match.summary(changes)))
+            if i != 1:
+                break
+            xbmcgui.Dialog().textviewer('Every change', match.details(changes, lost))
+        if i == 0:
+            ADDON.setSetting('sync', 'true')
+            match.told(DATA)
+            accounts.Accounts(DATA).queue([c for rows in changes.values() for _, _, c in rows])
+            background(send_late)
+            xbmcgui.Dialog().ok('Keep my lists matched', 'Your lists are being matched. It goes on while Kodi is open, and Settings shows how many are left. From now on Lantern keeps them that way. AniList may show the changes in your activity.')
 
     def other_people(self):
         """Switch, add, rename or remove people. True if someone else took over."""
@@ -1180,10 +1248,13 @@ class MainWindow(xbmcgui.WindowXML):
             self.setProperty('busy', '')
             self.setProperty('view', 'search')
             self.schoice.adult = adults()
+            self.setProperty('asked', '1' if self.query or self.schoice.d['cats'] else '')
+            self.finder.learn(self.entries)
             self.fill_chips()
             self.fill_suggestions()
             self.show_results()
-            self.focus(78 if self.getProperty('voice') else 70)
+            self.focus(70)
+            background(self.find_seek, self.token)
         else:
             self.show_title()
             self.setProperty('view', self.view)
@@ -1315,6 +1386,9 @@ class MainWindow(xbmcgui.WindowXML):
     def filtered(self):
         """Something in the filters changed."""
         if self.section == 'search':
+            if self.searched != (self.query.strip(), self.schoice.d['cats']):
+                self.token += 1
+                return background(self.run_search, self.token)
             self.fill_chips()
             return self.show_results()
         for k, kept in REMEMBERED.items():
@@ -1450,7 +1524,7 @@ class MainWindow(xbmcgui.WindowXML):
         known = {m['id'] for m, _ in out}
         for m, e in self.seen():
             if m['id'] not in known and e['status'] in (lists.NOW, lists.PLANNED):
-                out.append((m, 'Seen %d' % e['progress'] if e['progress'] else 'Planned' if e['status'] == lists.PLANNED else ''))
+                out.append((m, 'Left at episode %d' % e['progress'] if e.get('left') else 'Seen %d' % e['progress'] if e['progress'] else 'Planned' if e['status'] == lists.PLANNED else ''))
         return self.arrange(out)
 
     def arrange(self, rows):
@@ -1486,7 +1560,8 @@ class MainWindow(xbmcgui.WindowXML):
         """Shows the picks worked out last time at once. New ones are added after them when they are ready."""
         marked = self.store.d['watched']
         saved = foryou.Saved(DATA, ADDON.getSetting)
-        mine = lambda rows, skip: self.arrange([(m, '%d%% match' % p) for m, p in rows if m['id'] not in skip])
+        over = lists.dropped(self.entries)
+        mine = lambda rows, skip: self.arrange([(m, '%d%% match' % p) for m, p in rows if m['id'] not in skip and not lists.series(m) & over])
         rows = mine(saved.rows, {m['id'] for m, _ in self.entries})
         if rows:
             if token != self.token or not self.alive:
@@ -1561,6 +1636,9 @@ class MainWindow(xbmcgui.WindowXML):
         if slot or cid in VIEW_ID.values() or cid == 71:
             pos, rows = self.getControl(cid).getSelectedPosition(), [x[:2] for x in self.mine[slot]] if slot else self.results if cid == 71 else self.items
             media = self.entry(rows[pos])[0] if 0 <= pos < len(rows) else None
+        elif cid in SEEK:
+            pos = self.getControl(cid).getSelectedPosition()
+            media = self.seek_at(cid, pos)
         if not media:
             if self.has_views:
                 self.choose_view()
@@ -1577,6 +1655,9 @@ class MainWindow(xbmcgui.WindowXML):
             rows.append(('other', row('Watch elsewhere', 'puzzle', 'Pick another add-on or service')))
         if media.get('format') != 'MOVIE' and e and e['status'] == lists.NOW:
             rows.append(('seen', row('Episodes seen', 'eye', 'Correct it if this is wrong', str(e['progress']))))
+        off = bool(e) and e['status'] == lists.DROPPED
+        if not seen and not (e and e['status'] == lists.DONE):
+            rows.append(('notforme', row('Give it another chance', 'refresh') if off else row('Not for me', 'close', 'Stops suggesting it, and marks it as dropped')))
         if slot == 'continue':
             rows.append(('hide', row('Remove from this row', 'close', 'Until you play it again')))
         if self.section != 'calendar':
@@ -1598,6 +1679,8 @@ class MainWindow(xbmcgui.WindowXML):
             p.hide(media)
             self.fill_rows()
             self.focus(cid if self.slot_of(cid) else SLOTS[0] if self.slots else 52)
+        elif what == 'notforme':
+            self.not_for_me(media, e, cid, pos)
         elif what == 'save':
             self.store.toggle(media)
             tell('%s: %s' % ('Removed from My list' if saved else 'Added to My list', title_of(media)))
@@ -1609,6 +1692,24 @@ class MainWindow(xbmcgui.WindowXML):
             self.open_filters()
         elif what == 'view':
             self.choose_view()
+
+    def not_for_me(self, media, e, cid, pos):
+        """Not for me, or taking that back."""
+        off = lists.NotForMe(DATA).toggle(media)
+        tell(('Not suggested any more: %s' if off else 'It can come up again: %s') % title_of(media))
+        if off and ADDON.getSetting('report') != 'false' and not smart.is_adult(media):
+            background(report_drop, media, e['progress'] if e else 0)
+        self.know()
+        gone = lambda rows: [x for x in rows if self.entry(x)[0]['id'] != media['id']]
+        if off and self.section == 'search':
+            self.finder.learn(self.entries)
+            self.all_results = gone(self.all_results)
+            self.show_results() if cid == 71 else self.fill_seek()
+        elif off and self.section not in ('mylist', 'watched') and cid in VIEW_ID.values():
+            self.items = gone(self.items)
+            self.render(select=min(pos, max(0, len(self.items) - 1)))
+        else:
+            self.after_mark(cid, pos)
 
     def after_mark(self, cid, pos):
         """My list or Watched changed: update the page, or just the corner of that one title."""
@@ -1644,15 +1745,60 @@ class MainWindow(xbmcgui.WindowXML):
 
     # ----- search -----
     def fill_suggestions(self):
-        recent = self.store.d['recent']
-        self.suggest = recent or TRY
-        self.setProperty('hint', 'Recent searches' if recent else 'Try one of these')
+        """Ideas from what the person likes, and what they asked before. The first one opens the categories."""
+        ideas = ask_mod.Page(DATA).d.get('ideas') or self.finder.ideas()
+        self.suggest = [('', 'Pick a category', 'tiles')] + [(q, q, 'spark') for q in ideas[:6]] + [(q, q, 'clock') for q in self.store.d['recent']]
+        self.setProperty('hint', 'A title, or describe it: \u201c%s\u201d' % (ideas[0] if ideas else 'like Death Note'))
         c = self.getControl(72)
         c.reset()
-        c.addItems([plain(s, 'clock' if recent else 'spark') for s in self.suggest])
+        c.addItems([plain(n, g) for _, n, g in self.suggest])
+        self.fill_seek()
+
+    def fill_seek(self):
+        """The rows before anything is asked."""
+        rows = [(r['name'], [m for m in r['items'] if m['id'] not in self.finder.seen and not lists.series(m) & self.finder.over]) for r in ask_mod.Page(DATA).d.get('rows') or []]
+        self.seek = [r for r in rows if r[1]][:len(SEEK)]
+        for n, cid in enumerate(SEEK):
+            name, media = self.seek[n] if n < len(self.seek) else ('', [])
+            self.setProperty('seek%d' % (n + 1), name)
+            c = self.getControl(cid)
+            pos = max(0, c.getSelectedPosition())
+            c.reset()
+            c.addItems([self.dressed(self.for_them(m)) for m in media])
+            if media:
+                c.selectItem(min(pos, len(media) - 1))
+
+    def for_them(self, m, badge=''):
+        """A title with how well it fits the person, if they have not seen it."""
+        n = self.finder.match(m) if m['id'] not in self.finder.seen else 0
+        return m, badge or ('%d%% for you' % n if n else '')
+
+    def find_seek(self, token):
+        """Works the rows out again, once a day or when the lists changed."""
+        here = lambda: token == self.token and self.alive and self.section == 'search'
+        if not self.seek and here():
+            self.setProperty('message', 'Finding titles you might like')
+        try:
+            self.finder.learn(self.seen(quiet=True))
+            if ask_mod.Page(DATA).refresh(self.finder) and here():
+                self.fill_suggestions()
+        except api_mod.ApiError as e:
+            log(str(e))
+        except Exception:
+            log(traceback.format_exc())
+        if here():
+            self.setProperty('message', '')
+
+    def ask_for(self):
+        """Opens the keyboard."""
+        said = xbmcgui.Dialog().input('A title, a category, or describe it', self.query)
+        if said and said.strip():
+            self.set_query(said)
+            self.store.remember(said)
+            background(self.focus_results, self.token, 70)
 
     def set_query(self, q):
-        self.query = q[:60]
+        self.query = q[:120]
         self.setProperty('query', self.query)
         self.token += 1
         background(self.run_search, self.token)
@@ -1661,60 +1807,56 @@ class MainWindow(xbmcgui.WindowXML):
         said = voice.ask()
         if said:
             self.set_query(said)
-            background(self.focus_results, self.token)
+            self.store.remember(said)
+            background(self.focus_results, self.token, 78)
 
-    def focus_results(self, token):
-        """After speaking, move to the first match unless the user has gone elsewhere."""
-        for _ in range(40):
+    def focus_results(self, token, start):
+        """After asking, move to the first match unless the user has gone elsewhere."""
+        for _ in range(100):
             time.sleep(.15)
-            if token != self.token or not self.alive or self.getFocusId() != 78:
+            if token != self.token or not self.alive or self.getFocusId() != start:
                 return
             if self.results:
                 return self.focus(71)
 
     def run_search(self, token):
-        """Local titles right away, then AniList once typing pauses."""
-        q = self.query.strip()
-        parsed = smart.parse(q)
-        self.setProperty('understood', smart.understood(parsed) if q else '')
+        """What the whole sentence asks for, with the categories that are ticked."""
+        q, cats = self.query.strip(), self.schoice.d['cats']
+        self.setProperty('asked', '1' if q or cats else '')
+        self.setProperty('understood', '')
         self.setProperty('message', '')
-        if len(q) < 2:
+        self.searched = (q, list(cats))
+        self.fill_chips()
+        if not q and not cats:
             self.all_results = []
             return self.show_results()
-        time.sleep(.12)
-        if token != self.token:
-            return
-        found = self.index.search(q)
-        if token != self.token:
-            return
-        self.all_results = found
-        self.show_results()
-        time.sleep(.7)
-        if token != self.token or not self.alive:
-            return
         self.setProperty('busy', '1')
-        msg, extra = 'No match. Try fewer words, or describe the story.', []
+        msg, got = 'Nothing fits that. Try fewer words, or say it another way.', []
         try:
-            extra = self.api.look_up(parsed)
+            self.finder.learn(self.entries)
+            r = self.finder.search(q, cats)
+            heard = r['heard']
+            got = [self.for_them(m) for m, _ in r['items']]
+            if not got and not self.finder.prepare():       # the catalog is still on its way
+                got = [(m, '') for m in self.index.search(q)]
+            have = {m['id'] for m, _ in got}
+            got += [(m, 'Related') for m in (r['more'][1] if r['more'] and got else ()) if m['id'] not in have]
         except api_mod.ApiError as e:
-            msg = str(e)
+            msg, heard, got = str(e), [], [(m, '') for m in self.index.search(q)]
         if token != self.token or not self.alive:
             return
         self.setProperty('busy', '')
-        self.index.add(extra)
-        merged = self.index.search(q)
-        have = {m['id'] for m in merged}
-        if not parsed['like']:      # AniList may know a name we could not match
-            merged += [m for m in extra if m['id'] not in have][:10]
-        if [m['id'] for m in merged] != [m['id'] for m in self.all_results]:
-            self.all_results = merged
-            self.show_results()
+        self.setProperty('understood', '  \u00b7  '.join(heard))
+        self.index.add([m for m, _ in got])
+        self.all_results = got
+        self.show_results()
         self.setProperty('message', '' if self.results else msg)
 
     def show_results(self):
         c = self.getControl(71)
         ch = self.schoice
-        self.results = smart.order([m for m in self.all_results if smart.keep(m, ch.filters, ch.d['cats']) and DUBS.suits(m, ch.d['voice']) and not (ch.d['unseen'] and str(m['id']) in self.done)], ch.d['sort'])
+        badge = {m['id']: b for m, b in self.all_results}
+        self.results = [(m, badge[m['id']]) for m in smart.order([m for m, _ in self.all_results if smart.keep(m, ch.filters) and DUBS.suits(m, ch.d['voice']) and not (ch.d['unseen'] and str(m['id']) in self.done)], ch.d['sort'])]
         pos = c.getSelectedPosition()
         c.reset()
         c.addItems([self.dressed(m) for m in self.results])
@@ -1724,6 +1866,10 @@ class MainWindow(xbmcgui.WindowXML):
         self.tell_count('%d match%s' % (n, '' if n == 1 else 'es') if n else 'Nothing fits' if self.panel else '')
 
     # ----- input -----
+    def seek_at(self, cid, pos):
+        n = SEEK.index(cid)
+        return self.seek[n][1][pos] if n < len(self.seek) and 0 <= pos < len(self.seek[n][1]) else None
+
     def launch(self, media, again=False):
         """The title's page. again: offer another one there. True if that was pressed."""
         state = lambda: json.dumps([sorted(self.store.d['saved']), self.store.d['watched'], progress.Progress(DATA).d['eps']])
@@ -1771,17 +1917,19 @@ class MainWindow(xbmcgui.WindowXML):
         elif cid == 74:
             self.go('categories', [self.getControl(74).getSelectedItem().getLabel()])
         elif cid == 70:
-            self.set_query(self.query + KEYS[pos])
-        elif cid == 76:
-            self.set_query([self.query + ' ', self.query[:-1], ''][pos])
+            self.ask_for()
+        elif cid in SEEK and self.seek_at(cid, pos):
+            self.launch(self.seek_at(cid, pos))
         elif cid == 78:
             self.voice_search()
         elif cid == 72:
-            self.set_query(self.suggest[pos])
+            if not self.suggest[pos][0]:
+                self.open_filters('cats')
+                return self.focus(77 if self.schoice.d['cats'] else 72)
+            self.set_query(self.suggest[pos][0])
+            background(self.focus_results, self.token, 72)
         elif cid == 71 and 0 <= pos < len(self.results):
-            self.store.remember(self.query)
-            self.fill_suggestions()
-            self.launch(self.results[pos])
+            self.launch(self.results[pos][0])
 
     def onAction(self, action):
         a = action.getId()

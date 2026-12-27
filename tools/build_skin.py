@@ -209,7 +209,7 @@ def rail(focus, cid=9000):
         text(INK, f) + text(TEXT, both(on, '!' + f)) + text(SOFT, both(off, '!' + f))
 
 
-RIGHT = to_content('right', VIEWS + (78, 70, 74, 73))
+RIGHT = to_content('right', VIEWS + (70, 74, 73))
 c += container('list', 9000, 0, 150, 270, 700, 270, 70, rail(0), rail(1), RIGHT + nav(left=9001, up=9000, down=9000))
 c += img(36, 965, 22, 22, 'ic-gear.png', DIM, vis='!' + has(9001)) + label(70, 956, 190, 40, 'Left: Settings', 'font10', DIM, vis='!' + has(9001))
 c += img(36, 1005, 22, 22, 'ic-dots.png', DIM) + label(70, 996, 190, 40, 'Hold OK: more', 'font10', DIM)
@@ -286,26 +286,29 @@ def tile(focus):
 
 
 c += container('panel', 74, 306, TOP + 2, 1590, 894, 314, 170, tile(0), tile(1), nav(left=9000, right=74, up=73, down=74), view('categories'))
-# search
-SE = view('search')
-c += img(320, 112, 1570, 74, 'pill.png', PANEL, 26, vis=SE) + img(346, 134, 30, 30, 'ic-search.png', GLOW, vis=SE)
-c += label(396, 112, 1000, 74, P('query'), 'font37', TEXT, vis=SE)
-c += label(396, 112, 1150, 74, 'A title, a nickname, or what it is about', 'font13', SOFT, vis=both(SE, empty('query', False)))
-c += label(1300, 112, 555, 74, P('understood'), 'font12', GLOW, 'right', vis=SE)
-key = lambda f: img(3, 3, 64, 56, 'round.png', PANEL, 20) + \
-    (img(3, 3, 64, 56, 'round.png', GLOW, 20, vis=has(70)) +
-     label(3, 3, 64, 56, '$INFO[ListItem.Label]', 'font13', INK, 'center', vis=has(70)) +
-     label(3, 3, 64, 56, '$INFO[ListItem.Label]', 'font13', TEXT, 'center', vis='!' + has(70))
-     if f else label(3, 3, 64, 56, '$INFO[ListItem.Label]', 'font13', TEXT, 'center'))
+# search: one box to ask in, then things to start from, or what was found
+SE, ASKED = view('search'), full('asked', False)
+START = both(SE, empty('asked', False))
+PW = 1390
+prompt = lambda f: img(0, 4, PW - 14, 76, 'pill.png', PANEL, 26) + img(0, 4, PW - 14, 76, 'pillring.png', 'FF8A6636', 26, vis='!' + has(70)) + (img(0, 4, PW - 14, 76, 'pill.png', GLOW, 26, vis=has(70)) if f else '') + ''.join(
+    img(28, 26, 32, 32, 'ic-spark.png', INK if on else GLOW, vis=v) + label(80, 4, PW - 130, 76, P('query'), 'font13', INK if on else TEXT, vis=v) + label(80, 4, PW - 130, 76, P('hint'), 'font13', INK if on else DIM, vis=both(v, empty('query', False)))
+    for on, v in ((0, '!' + has(70)), (1, has(70))))
+below = to_content('down', (72, 77))
+c += container('list', 70, 320, 104, PW, 84, PW, 84, prompt(0), prompt(1), nav(left=9000, up=70) + '<onright condition="Control.IsVisible(78)">78</onright>' + below, SE, 'horizontal')
 VO = both(SE, full('voice', False))      # Android and Google TV only
-c += container('list', 78, 320, 204, 426, 62, 426, 62, pill(426, 0, 78), pill(426, 1, 78), nav(left=9000, right=71, up=78, down=70), VO)
-c += container('panel', 70, 317, 276, 430, 372, 70, 62, key(0), key(1), nav(left=9000, right=71, up=78, down=76), SE)
-c += container('list', 76, 320, 656, 426, 62, 142, 62, pill(142, 0, 76, icon=False, align='center'), pill(142, 1, 76, icon=False, align='center'),
-               nav(left=9000, right=71, up=70, down=72), SE, 'horizontal')
-c += label(326, 736, 400, 36, P('hint'), 'font12', SOFT, vis=SE)
-c += container('list', 72, 320, 774, 426, 300, 426, 60, pill(426, 0, 72), pill(426, 1, 72), nav(left=9000, right=71, up=76, down=72), SE)
-c += container('list', 77, 780, 204, 1120, 62, 226, 62, pill(226, 0, 77), pill(226, 1, 77), nav(left=70, right=77, up=77, down=71), SE, 'horizontal')
-c += container('panel', 71, 764, 268, 1144, 812, 228, 396, poster(196, 294, 0, 71), poster(196, 294, 1, 71), nav(left=70, right=71, up=77, down=71), SE)
+c += container('list', 78, 1716, 115, 180, 62, 180, 62, pill(180, 0, 78), pill(180, 1, 78), nav(left=70, right=78, up=78) + below, VO)
+c += container('list', 72, 320, 206, 1600, 62, 420, 62, pill(420, 0, 72), pill(420, 1, 72), nav(left=9000, right=72, up=70) + first_of('down', (81,), 72), START, 'horizontal')
+c += container('list', 77, 320, 206, 1600, 62, 226, 62, pill(226, 0, 77), pill(226, 1, 77), nav(left=9000, right=77, up=70, down=71), both(SE, ASKED), 'horizontal')
+c += label(1000, 206, 890, 62, P('understood'), 'font12', GLOW, 'right', vis=both(SE, ASKED, '!' + has(77)))
+c += container('panel', 71, 304, 282, 1604, 798, 228, 396, poster(196, 294, 0, 71), poster(196, 294, 1, 71), nav(left=9000, right=71, up=77, down=71), both(SE, ASKED))
+SEEK, STEP, seek = (81, 82, 83, 84, 85), 446, ''
+after = lambda n: '[%s]' % ' | '.join(has(i) for i in SEEK[n:])
+for n, cid in enumerate(SEEK):
+    here = both(START, full('seek%d' % (n + 1), False))
+    ways = nav(left=9000, right=cid, up=SEEK[n - 1] if n else 72) + (first_of('down', (SEEK[n + 1],), cid) if n < 4 else nav(down=cid))
+    seek += group(label(320, 288 + n * STEP, 1500, 40, P('seek%d' % (n + 1)), 'font13', TEXT, vis=here, bold=True) +
+                  container('list', cid, 304, 326 + n * STEP, 1604, 400, 228, 396, poster(196, 294, 0, cid), poster(196, 294, 1, cid), ways, here, 'horizontal'), when(after(n + 1), ms=140) if n < 4 else '')
+c += group(seek, ''.join(when(after(n), -STEP) for n in range(1, 5)))
 c += '</control>\n'
 # waiting, and nothing to show
 MSG, BUSY = full('message', False), full('busy', False)

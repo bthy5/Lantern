@@ -72,6 +72,55 @@ end = time.time() + 20
 while time.time() < end and any(w.get('late') for w in AC.Accounts(A.folder).d['waiting']): time.sleep(.2)
 put = {int(u.split('/anime/')[1].split('/')[0]): d for u, d, m in log_ if m == 'PATCH'}; assert put[5009]['status'] == 'completed' and put[5009]['score'] == 9 and put[5010]['status'] == 'completed' and 5011 not in put, put
 assert not AC.Accounts(A.folder).d['waiting'] and 'Saved to MyAnimeList' in do('rate', id=13, score=80); si.sign_out('mal'); AC.call = real_call; [do('rate', id=i, score=None) for i in (10, 11, 12, 13)]
+# matching the lists: two pretend services with different lists, brought together without taking anything away
+LS = L.lists; keep2 = AC.call, LS.get_json, LS.api_mod.Api.anilist_all, LS.helper_address
+ani = {5: {'status': 'COMPLETED', 'progress': 10, 'score': 90}, 6: {'status': 'CURRENT', 'progress': 8, 'score': 0}, 7: {'status': 'PLANNING', 'progress': 0, 'score': 55}, 8: {'status': 'DROPPED', 'progress': 2, 'score': 0}, 9: {'status': 'COMPLETED', 'progress': 12, 'score': 0}}
+mal = {5005: {'status': 'watching', 'num_episodes_watched': 3, 'score': 7}, 5006: {'status': 'completed', 'num_episodes_watched': 24, 'score': 8, 'finish_date': '2024-05-02'}, 5008: {'status': 'completed', 'num_episodes_watched': 12, 'score': 6}, 5011: {'status': 'on_hold', 'num_episodes_watched': 4, 'score': 0}}
+by = {m['id']: m for m in K.M}; WAS = json.loads(json.dumps([ani, mal])); sent_ = []; limit = [0]
+def service(url, data=None, token='', method=None, form=False):
+    if url.endswith('/api/token'): return {'service': data['signed'].split('.')[0], 'access': 'T', 'refresh': 'R', 'expires': 9999}
+    if '@me' in url: return {'name': 'me'}
+    if 'Viewer' in str(data): return {'data': {'Viewer': {'name': 'me'}}}
+    if 'my_list_status' in url and method != 'PATCH': return {'my_list_status': mal.get(int(url.split('/anime/')[1].split('?')[0]))}
+    if method == 'PATCH':
+        i = int(url.split('/anime/')[1].split('/')[0]); sent_.append(('mal', i, data)); x = mal.setdefault(i, {}); x.update({'num_episodes_watched' if k == 'num_watched_episodes' else k: v for k, v in data.items()}); return {}
+    q = data['query']
+    if limit[0]: limit[0] -= 1; raise AC.urllib.error.HTTPError(url, 429, 'busy', {}, None)
+    if q.startswith('mutation{'):
+        assert q.count('{') == q.count('}') and q.count('(') == q.count(')'), q
+        for part in L.smart.re.findall(r'SaveMediaListEntry\((.*?)\)\{id\}', q):
+            v = dict(L.smart.re.findall(r'(\w+):(\w+)', part)); sent_.append(('anilist', int(v['mediaId']), part)); x = ani.setdefault(int(v['mediaId']), {}); x.update({b: (v[a] if a == 'status' else int(v[a])) for a, b in (('status', 'status'), ('progress', 'progress'), ('scoreRaw', 'score')) if a in v})
+        return {'data': {'m0': {'id': 1}}}
+    if q.startswith('mutation'): v = data['variables']; ani.setdefault(v['id'], {}).update(status=v['status']); sent_.append(('anilist', v['id'], v)); return {'data': {}}
+    return {'data': {'Page': {'media': [{'id': i, 'mediaListEntry': ani.get(i)} for i in data['variables']['ids']]}}}
+AC.call = service; LS.helper_address = lambda folder: 'https://h.example'
+LS.get_json = lambda url, headers=None: {'data': [{'node': {'id': i}, 'list_status': x} for i, x in mal.items()]}
+LS.api_mod.Api.anilist_all = lambda s_, u, t='': [dict(x, media=dict(by[i], isAdult=False)) for i, x in ani.items()]
+assert 'Sign in' in do('match')['instead']; si = L.SignIn(A, 'https://h.example', ['anilist', 'mal']); si.finish('mal.' + 'a' * 60); si.finish('anilist.' + 'b' * 60); do('lists')
+if '13' not in A.d['saved']: do('save', id=13)
+time.sleep(1); ani.pop(13, None); mal.pop(5012, None); sent_.clear(); p_ = do('match'); print(p_['lines']); print(p_['text'])
+assert not p_['instead'] and p_['total'] == sum(1 for l in p_['text'].split('\n') if l.startswith('- ')) and not sent_, 'nothing is sent before the person agrees'
+limit[0] = 1; AC.Accounts.send_late.__defaults__ = (.05, .05); do('match', act='go'); end = time.time() + 40
+while time.time() < end and do('match', act='left'): time.sleep(.1)
+assert do('match', act='left') == 0
+S_ = AC.SAYS; rank = lambda x: LS.RANK[S_[x['status']]]
+for i, x in WAS[0].items(): assert rank(ani[int(i)]) >= rank(x) and ani[int(i)]['progress'] >= x['progress'] and (not x['score'] or ani[int(i)]['score'] == x['score']), (i, x, ani[int(i)])
+for i, x in WAS[1].items(): assert rank(mal[int(i)]) >= rank(x) and mal[int(i)]['num_episodes_watched'] >= x['num_episodes_watched'] and (not x['score'] or mal[int(i)]['score'] == x['score']), (i, x, mal[int(i)])
+pair = {i: (S_[ani[i]['status']], S_[mal[by[i]['idMal']]['status']]) for i in ani}; assert all(a == b for a, b in pair.values()) and pair[13] == ('planned', 'planned') and pair[8][0] == 'dropped' and ani[9]['score'] == 60 and ani[12]['status'] == 'PAUSED' and set(by[i]['idMal'] for i in ani) == set(mal), (pair, ani, mal)
+assert any('completedAt:{year:2024,month:5}' in str(d) for s_, i, d in sent_ if s_ == 'anilist'); n_ = len(sent_); assert 'already match' in do('match')['instead'] and len(sent_) == n_
+real_all_ = LS.api_mod.Api.anilist_all; LS.api_mod.Api.anilist_all = lambda *a: (_ for _ in ()).throw(LS.api_mod.ApiError('AniList is busy.')); assert 'busy' in do('match')['instead']; LS.api_mod.Api.anilist_all = real_all_      # a list that can't be read never counts as empty
+si.sign_out('mal'); si.sign_out('anilist'); AC.call, LS.get_json, LS.api_mod.Api.anilist_all, LS.helper_address = keep2; do('save', id=13); do('lists')
+# not for me: dropped in the lists, its other seasons gone too, sent to signed-in accounts, and undone. A finished show left behind counts as such
+from resources.lib import ask as AS
+aot = next(m for m in K.M if (m['title']['english'] or '') == 'Attack on Titan'); s2 = next(m for m in K.M if (m['title']['english'] or '') == 'Attack on Titan Season 2')
+off_ = do('notforme', id=aot['id']); assert off_['off'] and do('title', id=aot['id'])['off'] and A.state[aot['id']]['status'] == 'dropped' and LS.series(s2) & LS.dropped(A.entries)
+assert not do('notforme', id=aot['id'])['off'] and (A.state.get(aot['id']) or {}).get('status') != 'dropped'
+day_, sh = 86400, {'id': 1, 'status': 'FINISHED', 'episodes': 24, 'title': {'english': 'X'}}; at_ = time.time() - 100 * day_
+assert LS.left_behind(sh, LS.entry('now', 0, 2, '', at_)) and not any((LS.left_behind(sh, LS.entry('now', 0, 2, '', time.time() - day_)), LS.left_behind(sh, LS.entry('now', 0, 2)), LS.left_behind(dict(sh, status='RELEASING'), LS.entry('now', 0, 2, '', at_)), LS.left_behind(sh, LS.entry('now', 0, 12, '', at_)), LS.left_behind(dict(sh, episodes=4), LS.entry('now', 0, 3, '', at_)), LS.left_behind(sh, LS.entry('paused', 0, 2, '', at_))))
+assert LS.liking(dict(LS.entry('now', 0, 2), left=True), 70) < 0 < LS.liking(LS.entry('now', 0, 2), 70)
+acc_ = AC.Accounts(tempfile.mkdtemp()); acc_.load(); acc_.d['signed'] = {'anilist': {'name': 'x', 'token': 't'}}; acc_.save(); acc_.drop(aot, 2); w_ = acc_.d['waiting'][0]; assert w_['as'] == 'dropped' and not acc_.ahead(w_, AC.NONE) and acc_.ahead(w_, {'status': 'dropped', 'progress': 2, 'score': 0}) and acc_.ahead(w_, {'status': 'done', 'progress': 25, 'score': 0, 'again': False}), w_
+real_have, real_call, posted_ = AC.Accounts.have, AC.call, []; AC.call = lambda url, d, *a, **k: posted_.append(d) or {}; AC.Accounts.have = classmethod(lambda c, s, ids, t: {ids[0]: {'status': 'now', 'progress': 5, 'score': 80, 'again': False}}); AC.Accounts.send(w_, 't')
+assert posted_[0]['variables'] == {'status': 'DROPPED', 'id': aot['id']}, posted_; AC.Accounts.have, AC.call = real_have, real_call        # neither the rating nor the episodes there change
 # alerts: titles being followed, once, and not on the first look
 assert do('alerts') == []; A.d['alerted'] = time.time() - 7200; do('save', id=19) if not A.d['saved'].get('19') else 0
 A.api.calendar = lambda a, b: [{'airingAt': time.time() - 60, 'episode': 8, 'media': K.M[18]}, {'airingAt': time.time() - 60, 'episode': 8, 'media': K.M[20]}, {'airingAt': time.time() + 60, 'episode': 9, 'media': K.M[18]}]

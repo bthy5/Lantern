@@ -138,3 +138,11 @@ msgstr ""
 msgctxt "#32033"
 msgid "Notes which episodes you play in any add-on, for Continue watching. Kept on this device."
 msgstr ""
+
+msgctxt "#32034"
+msgid "Keep my lists matched"
+msgstr ""
+
+msgctxt "#32035"
+msgid "Copies what is new between AniList and MyAnimeList, once you have signed in. Turn it on in Lantern's own Settings to see the changes first."
+msgstr ""

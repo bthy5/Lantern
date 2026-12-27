@@ -189,7 +189,7 @@ class Api:
 
     def anilist_all(self, user, token=''):
         q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,sort:UPDATED_TIME_DESC){
-        lists{isCustomList entries{progress status score(format:POINT_100) completedAt{year month} media{isAdult %s}}}}}''' % CARD
+        lists{isCustomList entries{progress status score(format:POINT_100) completedAt{year month} updatedAt media{isAdult %s}}}}}''' % CARD
         data = self._post(q, {'u': user}, token)['MediaListCollection']
         return [e for l in data['lists'] if not l.get('isCustomList') for e in l['entries']]
 

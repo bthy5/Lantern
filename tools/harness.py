@@ -6,7 +6,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true', 'track': 'true', 'view': '0'}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true', 'sync': 'false', 'track': 'true', 'view': '0'}
 PICK = {}
 CMDS, DIALOG, SHOWN, SENT, HEAD, ROWS = [], [], [], [], [], []
 
@@ -52,7 +52,7 @@ class Dlg:
     def ok(s, h, m): CMDS.append(('ok', h, m))
     def textviewer(s, h, t): CMDS.append(('text', h, t))
     def notification(s, *a):
-        assert re.search('My list|Saved to|seen$|^Finished|could not be updated|Sign in to', a[1]), a
+        assert re.search('My list|^Not suggested any more|^It can come up again|Saved to|seen$|^Finished|could not be updated|Sign in to', a[1]), a
         CMDS.append(a)
 def choose(heading, rows, pos=0, sub='', poster='', handler=None):
     """Stands in for a pop-out menu. With a handler, presses until -1."""

@@ -11,7 +11,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-from lantern import accounts, choice, dubs, foryou, home, legal, lists, people, phone, playing, progress, qr, smart, swap, year
+from lantern import accounts, ask, choice, dubs, foryou, home, legal, lists, match, people, phone, playing, progress, qr, smart, swap, year
 from lantern import api as api_mod
 
 import kodi
@@ -50,6 +50,7 @@ class App:
         self.base, self.version, self.log = os.path.join(folder, ''), version, log
         os.makedirs(self.base, exist_ok=True)
         self.lock, self.reading, self.updating = threading.RLock(), threading.RLock(), threading.Lock()
+        self.changes = None
         self.settings = dict(DEFAULTS, **people.FRESH)
         try:
             self.settings.update(api_mod.read_json(self.base + 'settings.json'))
@@ -78,6 +79,7 @@ class App:
         for k, v in (('saved', {}), ('watched', {}), ('recent', [])):
             self.d.setdefault(k, v)
         self.history = lists.History(self.folder, self.api)
+        self.finder = ask.Finder(self.api, self.dubs)
         self.know()
 
     def save(self):
@@ -135,7 +137,7 @@ class App:
         return {'id': m['id'], 'name': self.name(m), 'meta': self.meta(m), 'genres': (m.get('genres') or [])[:5], 'why': m.get('why', ''),
                 'plot': '' if self.get('spoilers') == 'true' else api_mod.clean(m.get('description')) or 'No synopsis yet.',
                 'poster': big, 'small': cover.get('large') or big, 'back': m.get('bannerImage') or '', 'dub': dubs.SHORT[voice], 'voice': dubs.LONG[voice],
-                'badge': badge, 'bar': round(bar, 3), 'saved': str(m['id']) in self.d['saved'], 'watched': m['id'] in self.done}
+                'badge': badge, 'bar': round(bar, 3), 'saved': str(m['id']) in self.d['saved'], 'off': (self.state.get(m['id']) or {}).get('status') == lists.DROPPED, 'watched': m['id'] in self.done}
 
     def media(self, i):
         i = int(i)
@@ -175,6 +177,8 @@ class App:
         if not self.index.media:
             attempt('Titles', self.load_index)
         attempt('Lists', self.seen)
+        attempt('Matching', lambda: match.keep(self.history, self.entries, self.d['saved'], folder, self.get, self.helper()))
+        background(accounts.Accounts(folder, self.helper()).send_late)
         if self.get('kodi') == 'true':
             attempt('Kodi', self.with_kodi)
         if self.api.index_stale() and not getattr(self, 'building', False):
@@ -186,6 +190,7 @@ class App:
                 attempt('Titles', self.load_index)
             background(build)
         if folder == self.folder:
+            attempt('Search', lambda: self.do_discover(True))
             attempt('For you', lambda: foryou.prepare(folder, self.api, self.get, self.d['watched'], self.log))
         return {'dubs': bool(new)}
 
@@ -262,7 +267,7 @@ class App:
     def rows_mylist(self):
         out = [(m, '') for m in reversed(list(self.d['saved'].values())) if self.adults or not smart.is_adult(m)]
         have = {m['id'] for m, _ in out}
-        return out + [(m, 'Seen %d' % e['progress'] if e['progress'] else 'Planned' if e['status'] == lists.PLANNED else '') for m, e in self.entries if m['id'] not in have and e['status'] in (lists.NOW, lists.PLANNED)]
+        return out + [(m, 'Left at episode %d' % e['progress'] if e.get('left') else 'Seen %d' % e['progress'] if e['progress'] else 'Planned' if e['status'] == lists.PLANNED else '') for m, e in self.entries if m['id'] not in have and e['status'] in (lists.NOW, lists.PLANNED)]
 
     def rows_watched(self):
         out = []
@@ -273,7 +278,8 @@ class App:
         return out
 
     def rows_foryou(self):
-        return [(m, '%d%% match' % p) for m, p in foryou.Saved(self.folder, self.get).rows if m['id'] not in self.state]
+        over = lists.dropped(self.entries)
+        return [(m, '%d%% match' % p) for m, p in foryou.Saved(self.folder, self.get).rows if m['id'] not in self.state and not lists.series(m) & over]
 
     def do_foryou(self):
         """Works the picks out again if they are old. True if there are new ones."""
@@ -311,22 +317,36 @@ class App:
         return [{'kind': k, 'name': n, 'icon': i, 'many': k in choice.MANY, 'on': c.is_on(k), 'text': c.text(k), 'options': [{'name': o, 'value': v, 'note': note, 'on': c.has(k, v)} for o, v, note in c.options(k)]} for k, n, i in c.kinds()]
 
     def do_search(self, text, choice_=None, online=False):
-        """First from the titles on this device. online: also what AniList finds."""
-        c, parsed, message = self.chosen('search', choice_), smart.parse(text), ''
-        found = self.index.search(text) if len(text.strip()) > 1 else []
-        if online and len(text.strip()) > 1:
+        """First titles on this device by name. online: what the whole sentence asks for."""
+        c, text = self.chosen('search', choice_), text.strip()
+        cats, message, heard, more, why = c.d['cats'], '', [], None, {}
+        found = self.index.search(text) if len(text) > 1 and not online else []
+        if online and (len(text) > 1 or cats):
+            self.finder.learn(self.entries)
             try:
-                extra = self.api.look_up(parsed)
-                self.index.add(extra)
-                found = self.index.search(text)
-                if not parsed['like']:
-                    have = {m['id'] for m in found}
-                    found += [m for m in extra if m['id'] not in have][:10]
+                r = self.finder.search(text, cats)
+                found, heard, more, why = [m for m, _ in r['items']], r['heard'], r['more'], {m['id']: w for m, w in r['items'] if w}
+                self.index.add(found)
             except api_mod.ApiError as e:
-                message = str(e)
-        rows = smart.order([m for m in found if smart.keep(m, c.filters, c.d['cats']) and self.suits(c)(m)], c.d['sort'])
-        return {'items': [self.card(m) for m in rows], 'understood': smart.understood(parsed) if text.strip() else '', 'choice': self.told(c),
-                'message': '' if rows or not text.strip() else message or ('No match. Try fewer words, or describe the story.' if online else '')}
+                message, found = str(e), self.index.search(text)
+        rows = smart.order([m for m in found if smart.keep(m, c.filters) and self.suits(c)(m)], c.d['sort'])
+        return {'items': [self.found(m, why.get(m['id'], '')) for m in rows], 'heard': heard, 'choice': self.told(c), 'more': {'name': more[0], 'items': [self.found(m) for m in more[1]]} if more and rows else None,
+                'message': '' if rows or not (text or cats) else message or ('Nothing fits that. Try fewer words, or say it another way.' if online else '')}
+
+    def found(self, m, why=''):
+        """A title in search, with how well it fits the person when they have not seen it."""
+        n = self.finder.match(m) if m['id'] not in self.finder.seen else 0
+        return dict(self.card(m, '%d%% for you' % n if n else ''), fits=why)
+
+    def do_discover(self, fresh=False):
+        """The search page before anything is asked: ideas, categories and rows. fresh: works them out first."""
+        self.finder.learn(self.entries)
+        page = ask.Page(self.folder)
+        if fresh and not page.refresh(self.finder):
+            return None
+        seen, over = self.finder.seen, self.finder.over
+        return {'rows': [{'key': r['key'], 'name': r['name'], 'items': [self.found(m) for m in r['items'] if m['id'] not in seen and not lists.series(m) & over]} for r in page.d.get('rows') or []],
+                'ideas': page.d.get('ideas') or self.finder.ideas(), 'cats': [n for n, _, _ in smart.categories()], 'recent': self.d['recent'][:6]}
 
     def do_remember(self, text):
         text = text.strip()
@@ -385,7 +405,11 @@ class App:
         else:
             self.d['saved'][k] = lists.trim(m)
         self.save()
-        return k in self.d['saved']
+        on = k in self.d['saved']
+        if on and self.get('sync') == 'true':
+            background(lambda: self.report(lambda acc: acc.plan_to_watch(m), m))
+        still = not on and (self.state.get(m['id']) or {}).get('status') == lists.PLANNED
+        return {'on': on, 'said': 'Removed here. It is still planned on your account' if still else ''}
 
     def do_rate(self, id, score):
         """Marks a title as watched. A score of None takes that back."""
@@ -413,6 +437,14 @@ class App:
         self.know()
         whole = bool(m.get('episodes')) and n >= m['episodes'] or m.get('format') == 'MOVIE'
         return {'finished': done, 'said': self.report(lambda acc: acc.report_episode(m, n, whole), m)}
+
+    def do_notforme(self, id):
+        """Not for me, or taking that back."""
+        m = self.media(id)
+        seen, off = (self.state.get(m['id']) or {}).get('progress', 0), lists.NotForMe(self.folder).toggle(m)
+        self.know()
+        said = self.report(lambda acc: acc.drop(m, seen), m) if off else ''
+        return {'off': off, 'said': ('Not suggested any more. ' + said).strip() if off else 'It can come up again'}
 
     def do_hide(self, id):
         self.progress.hide(self.media(id))
@@ -596,6 +628,29 @@ class App:
         for l in self.history.d['lists'].values():
             l['at'] = 0
         return {'problems': self.seen(), 'titles': len(self.entries), 'connected': self.connected()}
+
+    def do_match(self, act='plan'):
+        """plan: what would change on AniList and MyAnimeList. go: does that and keeps them matched from then on. off: stops. left: how many are still to be sent."""
+        acc = accounts.Accounts(self.folder, self.helper())
+        if act == 'left':
+            return acc.late()
+        if act == 'go':
+            self.put('sync', 'true')
+            match.told(self.folder)
+            changes = self.changes or {}
+            acc.queue([c for rows in changes.values() for _, _, c in rows])
+            self.changes = None
+            background(acc.send_late)
+            return acc.late()
+        if act == 'off':
+            self.put('sync', 'false')
+            return acc.stop_matching()
+        for l in self.history.d['lists'].values():
+            l['at'] = 0
+        self.seen()
+        changes, lost, instead = match.work_out(self.history, self.entries, self.d['saved'], self.folder, self.get, self.helper())
+        self.changes = changes
+        return {'instead': instead, 'same': instead == match.SAME, 'lines': match.summary(changes), 'text': match.details(changes, lost) if changes else '', 'total': sum(len(r) for r in changes.values())}
 
     # ----- Kodi on the same device -----
     def with_kodi(self):

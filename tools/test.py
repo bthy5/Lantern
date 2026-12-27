@@ -93,12 +93,14 @@ for v_, cid in ui.VIEW_ID.items():      # every view draws, holds the titles and
 assert w.store.d['views'] == {'categories': 'cards'}; w.store.d['views'].clear()
 w.onAction(type('A', (), {'getId': lambda s: 92})()); assert w.getProperty('view') == 'categories'
 click(9000, R['calendar']); assert w.items; shot('5-calendar', 50); click(73, 1); assert w.items and w.day == 1
-click(9000, R['search'])
-for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
-time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
+ui.ask_mod.Page(H.DATA).__class__.fresh = lambda s, f: True; json.dump({'rows': [{'key': 'a', 'name': 'Because you liked Monster', 'items': H.M[:9]}, {'key': 'b', 'name': 'This season, your kind of thing', 'items': H.M[3:12]}, {'key': 'c', 'name': 'Hidden gems for you', 'items': H.M[2:9]}], 'ideas': ['Like Monster but funnier', 'Short and cozy']}, open(H.DATA + '/discover.json', 'w'))
+click(9000, R['search']); shot('6-rows', 81)
+assert w.seek and w.getControl(81).items and w.foc == 70 and not w.getProperty('asked') and w.suggest[0][1] == 'Pick a category'; shot('6-search', 70)
+H.DIALOG[:] = ['funny isekai']; click(70, 0)
+time.sleep(1.6); assert w.query == 'funny isekai' and w.getProperty('understood') and w.results[0][0]['title']['english'].startswith('KONO'), w.results[:2]; shot('6-found', 71)
 def sp(d): d.getControl(410).pos = 3; d.onAction(ACT(4)); d.onClick(410); d.getControl(411).pos = 1; d.onClick(411); assert not w.results and d.getProperty('count') == 'Nothing fits'
 H.Win.script = sp; chip('filter'); H.Win.script = None; assert w.chips == ['filter', 'sort', ('type', 'MOVIE')]; chip(('type', 'MOVIE')); assert w.results
-click(76, 2); assert w.query == ''
+w.set_query(''); time.sleep(.6); assert w.query == '' and not w.getProperty('asked')
 # opening the exact title from an add-on's results
 A = ui.addons; res = lambda *ls: [{'label': l, 'file': 'plugin://p/%d' % i, 'year': y, 'at': i} for i, (l, y) in enumerate(ls)]
 def ex(names, year, *ls): h = A.exact_match(res(*[l if isinstance(l, tuple) else (l, '') for l in ls]), names, year); return h and h['at']
@@ -163,27 +165,31 @@ def hold(section, cid, *choices):
     fresh_start(); H.Win.script = None; w.alive = True; w.command = None; H.CMDS.clear(); H.SHOWN.clear(); w.store.d.pop('last_addon', None)
     if section: click(9000, R[section])
     w.setFocusId(cid); H.DIALOG[:] = list(choices); w.onAction(MENU_); time.sleep(.2)
-hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Filter and sort', 'Change view'], H.SHOWN
+hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Not for me', 'Filter and sort', 'Change view'], H.SHOWN
 cid_ = ui.VIEW_ID[w.view]; hold('season', cid_, 0, 0); assert 'crunchyroll' in H.CMDS[-1] and H.SHOWN[0] == 'Crunchyroll' and w.command is None and not getattr(w, 'closed', False), (w.command, H.SHOWN)       # an app opens over Lantern
 hold('season', cid_, 0, 1); H.MENU[:] = []; w.command(); assert H.SENT[-1][0] == ui.title_of(w.items[0])
 hold('season', cid_, 0, -1); assert w.command is None
 keep_ = dict(w.store.d['saved']); w.store.d['saved'].clear()
 hold('season', cid_, 1); id_ = str(w.items[0]['id']); assert id_ in w.store.d['saved'] and H.CMDS[-1][1].startswith('Added') and 'bookmarked' in w.getControl(cid_).items[0].p['mark']
 hold('mylist', ui.VIEW_ID['grid'], 1); time.sleep(.3); assert H.SHOWN[1] == 'Remove from my list' and not w.items and not w.store.d['saved']; w.store.d['saved'].update(keep_)
-hold('season', cid_, 4, 6); assert w.view == 'list' and w.foc == 51; hold(None, 51, 4, 1); assert w.view == 'grid'
+hold('season', cid_, 5, 6); assert w.view == 'list' and w.foc == 51; hold(None, 51, 5, 1); assert w.view == 'grid'
 hold(None, 9000, -1); assert H.SHOWN[0] == 'Showcase'           # in the menu: just the views, as before
-click(9000, R['search']); w.set_query('death note'); time.sleep(1.4); hold(None, 71, -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Filter and sort']
+click(9000, R['search']); w.set_query('death note'); time.sleep(1.4); hold(None, 71, -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Not for me', 'Filter and sort']
+# not for me: gone from the page and from search, dropped in the lists, and back on a second press
+click(9000, R['season']); gone_ = w.items[0][0] if isinstance(w.items[0], tuple) else w.items[0]; n_ = len(w.items); hold('season', cid_, 3)
+assert len(w.items) == n_ - 1 and all(w.entry(x)[0]['id'] != gone_['id'] for x in w.items) and w.entry_of(gone_)['status'] == 'dropped' and gone_['id'] not in {m['id'] for m in ui.foryou.__dict__.get('nothing', [])}
+click(9000, R['search']); w.set_query(ui.title_of(gone_)); time.sleep(1.4); assert w.results[0][0]['id'] == gone_['id'], 'still found by name'; hold(None, 71, -1); assert 'Give it another chance' in H.SHOWN; hold(None, 71, 3); time.sleep(.3); assert not w.entry_of(gone_); w.set_query('')
 # the view, in Settings
 w.alive = True; assert [n for _, n, _ in ui.RAIL] == ['Home', 'For you', 'This season', 'Categories', 'Calendar', 'My list', 'Watched', 'Search']
 views_ = dict(w.store.d['views']); w.store.d['views'].clear()
 click(9000, R['season']); assert w.view == 'grid'; w.store.d['views']['mylist'] = 'showcase'
 def settings(*a): H.DIALOG[:] = list(a) + [-1]; click(9001, 0)
 settings(1, 7); assert H.SET['view'] == '3' and w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views'] and w.foc == 9000
-click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 4, 0); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
+click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 5, 0); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
 click(9000, R['home']); settings(); assert w.view == 'showcase'        # nothing changed there: keep it
-settings(3, 7, 8, 9); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(3, 7, 8, 9)
+settings(3, 8, 9, 10); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(3, 8, 9, 10)
 settings(2); assert H.SET['titles'] == '1' and w.getControl(52).items[0].label == 'Sousou no Frieren'; settings(2)
-settings(10); assert H.CMDS[-1][:2] == ('text', 'Privacy policy') and 'AniList' in H.CMDS[-1][2]; H.PICK['view'] = '4'; settings(11); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
+settings(11); assert H.CMDS[-1][:2] == ('text', 'Privacy policy') and 'AniList' in H.CMDS[-1][2]; H.PICK['view'] = '4'; settings(12); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
 settings(1, 0); assert H.SET['view'] == '0' and w.view == 'showcase'
 w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
 # the pop-out menus themselves
@@ -196,7 +202,7 @@ click(9000, R['season']); w.setFocusId(ui.VIEW_ID[w.view]); w.getControl(ui.VIEW
 real('40-hold', 1, lambda: w.onAction(MENU_)); assert w.store.d['saved']; w.store.toggle(w.entry(w.items[0])[0])
 real('41-watch', 0, lambda: w.watch_now(H.M[4])); assert 'StartAndroid' in H.CMDS[-1]; w.alive, w.command = True, None
 real('42-view', 3, lambda: w.choose_view(True)); assert H.SET['view'] == '4'; H.SET['view'] = '0'
-real('43-settings', 7, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
+real('43-settings', 8, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
 real('44-rate', 0, lambda: ui.rate(H.M[4], w.store)); assert w.store.d['watched']['5']['score'] == 95; w.store.mark(H.M[4], None)
 real('45-season', 2, lambda: click(73, w.chips.index('season'))); assert w.when == -1
 # watched titles: marked in the corner, and hidden when asked
@@ -447,7 +453,7 @@ assert speak(['', '', 'funny', 'funny isekai']) == ('funny isekai', 1)
 assert speak(['', 'd', 'de', 'dea', 'deat']) == ('', 1) and not H.SENT       # typing: the user presses OK
 assert speak(['', '']) == ('', 1)                                             # nothing heard
 assert V.tidy('Search for Death Note.') == 'Death Note' and V.tidy('Search') == 'Search' and V.tidy('Your Name') == 'Your Name'
-click(9000, R['search']); assert w.foc == 78; V.ask = lambda: 'like death note'; w.onClick(78); time.sleep(1.4)
+click(9000, R['search']); assert w.foc == 70; V.ask = lambda: 'like death note'; w.setFocusId(78); w.onClick(78); time.sleep(1.4)
 assert w.query == 'like death note' and w.results and w.foc == 71; w.getControl(78).pos = 0; shot('6b-voice', 78)
 V.ask = lambda: ''; w.onClick(78); assert w.query == 'like death note'        # backing out keeps the search
 def tw(d):
@@ -603,10 +609,10 @@ A.play_next = lambda *a, **k: None; go_on(61, 1)(None); assert calls_[-1] == ('p
 assert w.left['row'] == 'continue'
 def about(d): assert d.buttons[0] == 'where' and d.getControl(200).items[0].label == 'Episode 8' and 'other' in d.buttons and d.getProperty('state').startswith('You have seen 7 of 28'); H.draw(d, 200, OUT + '/54-title-next.jpg')
 H.Win.script = about; w.setFocusId(61); w.getControl(61).pos = 0; H.DIALOG[:] = [3]; w.onAction(MENU_); H.Win.script = None
-assert H.SHOWN == ['Play episode 8', 'Add to my list', 'Mark as watched', 'About this title', 'Watch elsewhere', 'Episodes seen', 'Remove from this row', 'Filter and sort'], H.SHOWN
+assert H.SHOWN == ['Play episode 8', 'Add to my list', 'Mark as watched', 'About this title', 'Watch elsewhere', 'Episodes seen', 'Not for me', 'Remove from this row', 'Filter and sort'], H.SHOWN
 H.DIALOG[:] = [5, 9]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert w.getControl(61).items[0].p['badge'] == 'Episode 10  \u00b7  9 of 28 seen'; time.sleep(.1)
 H.DIALOG[:] = [5, 4]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert w.getControl(61).items[0].p['badge'].startswith('Episode 5 ')           # and back down
-H.DIALOG[:] = [6]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert [i.label[:4] for i in w.getControl(61).items] == ['KONO'] and w.foc == 61
+H.DIALOG[:] = [7]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert [i.label[:4] for i in w.getControl(61).items] == ['KONO'] and w.foc == 61
 pp = PR.Progress(H.DATA); pp.set_way(H.M[6], addon='plugin.video.zed'); calls_.clear(); w.command = None; w.carry_on(H.M[6]); w.command(None); assert calls_ == [('plugin.video.zed', H.M[6]['title']['english'])]; w.alive, w.command = True, None
 pp.set_way(H.M[6], site='Crunchyroll'); H.CMDS.clear(); w.carry_on(H.M[6]); assert 'crunchyroll' in H.CMDS[-1] and w.command is None         # a streaming app picked before
 pp.set_way(H.M[6], addon='plugin.video.gone'); H.DIALOG[:] = [-1]; w.carry_on(H.M[6]); assert H.HEAD[1] == 'Watch with'          # uninstalled since: ask
@@ -620,8 +626,14 @@ def back(m, *a): H.DIALOG[:] = list(a); real_back(m, 'Crunchyroll'); return PR.P
 PR.Progress(H.DATA).record(H.M[4], 2, 'plugin.video.zed', 'plugin://z/s'); assert back(H.M[4], 1) == 4 and H.HEAD[1] == 'What did you watch in Crunchyroll?' and H.SHOWN[:2] == ['Episode 3', 'Up to episode 4'] and H.SHOWN[-1] == 'Nothing this time' and H.CMDS[-1][1] == 'Episode 4 seen'
 assert PR.Progress(H.DATA).get(H.M[4])['folder'] == 'plugin://z/s' and back(H.M[4], -1) == 4 == back(H.M[4], len(H.SHOWN) - 1) and back(H.M[4], len(H.SHOWN) - 2, 99) == 10 and H.CMDS[-1][1] == 'Finished'       # no further than there are episodes
 assert back(H.M[14], 0) == 1 and H.SHOWN == ['I watched it', 'Nothing this time']; os.remove(H.DATA + '/progress.json')
+# Keep my lists matched: off at first; shows the changes, sends nothing without a yes
+MT = ui.match; real_work, real_late, real_seen = MT.work_out, ui.send_late, w.seen; w.seen = lambda quiet=False: []; got_m = []
+MT.work_out = lambda *a: ({'mal': [('add', H.M[4], {'service': 'mal', 'id': 5004, 'as': 'done', 'done': True, 'seen': 10, 'score': 90, 'careful': True, 'late': True})]}, 0, ''); ui.send_late = lambda: got_m.append(1)
+H.DIALOG[:] = [5, 1, 2, -1]; click(9001, 0); assert H.CMDS[-1][0] == 'text' and 'KONOSUBA' in H.CMDS[-1][2] and 'add as watched, rating 90%' in H.CMDS[-1][2] and not got_m and not AC.Accounts(H.DATA).d['waiting'] and H.SET['sync'] == 'false'
+H.DIALOG[:] = [5, 0, -1]; click(9001, 0); time.sleep(.2); assert H.SET['sync'] == 'true' and got_m and AC.Accounts(H.DATA).d['waiting'][0]['id'] == 5004; a_ = AC.Accounts(H.DATA); a_.d['waiting'] = []; a_.save()
+MT.work_out, ui.send_late, w.seen = real_work, real_late, real_seen; H.DIALOG[:] = [5, -1]; click(9001, 0); assert H.SET['sync'] == 'false'; H.DIALOG[:] = [5, -1]; click(9001, 0); assert H.CMDS[-1][0] == 'ok' and 'Sign in' in H.CMDS[-1][2] and H.SET['sync'] == 'false'
 # accounts only ever move forward with episodes
-AC.call = lambda url, data=None, token='', method=None, form=False: (log_.append((url, data, method)), {'my_list_status': have_} if 'fields=my' in url else {'data': {'Media': {'mediaListEntry': have_}}} if 'mediaListEntry' in str(data) else {})[1]
+AC.call = lambda url, data=None, token='', method=None, form=False: (log_.append((url, data, method)), {'my_list_status': have_} if 'fields=my' in url else {'data': {'Page': {'media': [{'id': 5, 'mediaListEntry': have_ and dict(have_, status={'completed': 'COMPLETED', 'watching': 'CURRENT'}[have_['status']])}]}}} if 'mediaListEntry' in str(data) else {})[1]
 def episode(seen, done=False, **have):
     global have_; have_ = have or None; log_.clear(); a_ = AC.Accounts(ME); a_.d = {'signed': {'mal': {'access': 'M', 'name': 'x'}, 'anilist': {'access': 'A', 'name': 'x'}}, 'waiting': []}; a_.save()
     a_.report_episode(H.M[4], seen, done); a_.flush(); assert not AC.Accounts(ME).d['waiting']; return [d for u, d, m in log_ if m == 'PATCH' or 'SaveMedia' in str(d)]

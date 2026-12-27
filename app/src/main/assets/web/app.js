@@ -25,6 +25,7 @@ const RATED = ['heart', 'up', 'level', 'down', 'minus'], GROUPS = { Worlds: '#1f
 const app = $('#app'), main = $('#main'), head = $('#head'), body = $('#body'), layers = $('#layers');
 
 function toast(text, ms = 3200) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); }
+toast.off = () => $('#toast').classList.remove('on');
 const trouble = e => { console.error(e); toast(e.message); };
 
 // ---------- pieces ----------
@@ -33,7 +34,7 @@ const picture = (src, kind = '') => src ? `<img src="${esc(src)}" loading="lazy"
 const card = (c, wide, row = '') => `<button class="card${wide ? ' wide' : ''}" data-f data-id="${c.id}" data-kind="${row}" aria-label="${esc(c.name)}"><div class="pic">${picture(wide ? c.back || c.poster : TV ? c.poster : c.small)}
   ${c.dub ? `<span class="tag ${c.dub.toLowerCase()}">${c.dub}</span>` : ''}${c.watched && S.section !== 'watched' ? `<span class="mark">${ico('check')}</span>` : c.saved && S.section !== 'mylist' ? `<span class="mark">${ico('bookmarked')}</span>` : ''}
   ${wide ? `<div class="over"><div class="name">${esc(c.name)}</div><div class="badge ell">${esc(c.badge)}</div>${c.bar ? `<span class="bar"><i style="width:${c.bar * 100}%"></i></span>` : ''}</div>` : c.badge ? `<div class="over"><div class="badge ell">${esc(c.badge)}</div></div>` : ''}</div>
-  ${wide ? '' : `<div class="name">${esc(c.name)}</div>`}</button>`;
+  ${wide ? '' : `<div class="name">${esc(c.name)}</div>${c.fits ? `<div class="fits ell">${esc(c.fits)}</div>` : ''}`}</button>`;
 const cards = {};
 const note = list => { for (const c of list) cards[c.id] = c; return list; };
 const chip = (text, icon, act, on) => `<button class="chip${on ? ' on' : ''}" data-f data-act="${esc(act)}">${ico(icon)}${esc(text)}</button>`;
@@ -48,12 +49,13 @@ function layer(html, kind) {
   l.innerHTML = html;
   l.before_ = document.activeElement;
   layers.append(l);
-  if (!TV) history.pushState({}, '');
+  level();
   return l;
 }
 function shut(l) {
   if (!l.isConnected) return;
   l.remove();
+  level();
   if (l.gone) l.gone();
   if (TV && l.before_ && l.before_.isConnected) light(l.before_);
 }
@@ -94,14 +96,30 @@ function menu(title, rows, { sub = '', img = '', pos = 0, handler } = {}) {
     if (TV) light(list.children[Math.max(0, pos)] || list.firstElementChild);
   });
 }
-function close(l) { if (TV) return shut(l); shut(l); quiet++; history.back(); }
-let quiet = 0;
-addEventListener('popstate', () => { if (quiet) { quiet--; return; } const l = layers.lastElementChild; if (l) shut(l); });
+const close = shut;
+/** Keeps one step of browser history for each layer, so that going back closes the top one. A layer that takes the place of another changes nothing. */
+let deep = 0, moving = false, due = 0;
+function level() {
+  if (TV || due) return;
+  due = setTimeout(() => {
+    due = 0;
+    if (moving) return;
+    const want = layers.children.length;
+    for (; deep < want; deep++) history.pushState({}, '');
+    if (deep > want) { moving = true; history.go(want - deep); deep = want; }
+  }, 0);
+}
+addEventListener('popstate', () => {
+  if (moving) { moving = false; return level(); }
+  deep = Math.max(0, deep - 1);
+  const l = layers.lastElementChild;
+  if (l) shut(l);
+});
 const ask = (c, sub, rows) => menu(c.name, rows, { sub, img: c.small || c.poster });
-function words(title, value = '', kind = 'text') {      // asks for a name or a number
+function words(title, value = '', kind = 'text', { icon = '', note: about = '', holds = '', done = 'Save', most = 30 } = {}) {      // asks for a name or a number
   return new Promise(yes => {
     let out = null;
-    const l = layer(`<form class="menu"><header><h2>${esc(title)}</h2></header><div class="ask"><input data-f value="${esc(value)}" ${kind === 'number' ? 'type="number" inputmode="numeric" min="0"' : 'type="text" maxlength="30"'} enterkeyhint="done"></div><div class="ends"><button type="button" class="btn" data-f>Cancel</button><button class="btn" data-f>Save</button></div></form>`, 'shade');
+    const l = layer(`<form class="menu${icon ? ' big' : ''}"><header><div><h2>${esc(title)}</h2>${about ? `<p>${esc(about)}</p>` : ''}</div></header><div class="ask">${icon ? ico(icon) : ''}<input data-f placeholder="${esc(holds)}" value="${esc(value)}" ${kind === 'number' ? 'type="number" inputmode="numeric" min="0"' : `type="text" maxlength="${most}"`} enterkeyhint="done"></div><div class="ends"><button type="button" class="btn" data-f>Cancel</button><button class="btn" data-f>${done}</button></div></form>`, 'shade');
     l.gone = () => { if (N && N.typing) N.typing(false); yes(out); };
     $('form', l).onsubmit = e => { e.preventDefault(); out = $('input', l).value; close(l); };
     $('[type=button]', l).onclick = () => close(l);
@@ -121,7 +139,7 @@ function heading() {
   const c = S.told, cats = S.section === 'categories' && !(S.choice.cats || []).length, chips = [], phoneTab = TABS.find(t => t[3].includes(S.section));
   if (S.section === 'calendar') (S.days || []).forEach((d, i) => chips.push(chip(d, '', 'day:' + i, i === S.day)));
   else if (cats) ['', ...Object.keys(GROUPS)].filter(g => g !== 'Adults only' || boot.settings.adult === 'true').forEach(g => chips.push(chip(g || 'All', '', 'group:' + g, g === S.group)));
-  else if (S.section !== 'search' || S.query) {
+  else if (S.section !== 'search' || S.query || (S.choice.cats || []).length) {
     if ((S.section === 'watched' || S.section === 'foryou') && !boot.connected.length) chips.push(chip('Accounts', 'link', 'accounts'));
     if (S.section === 'home' && fresh_.got) chips.push(chip(`Update to ${fresh_.got.version}`, 'refresh', 'update', true));
     if (S.section === 'home' || S.section === 'foryou') chips.push(chip('Surprise me', 'dice', 'surprise'));
@@ -135,7 +153,7 @@ function heading() {
   const n = S.items.length, count = cats || S.section === 'search' ? '' : n ? `${n}${S.next ? '+' : ''} title${n === 1 && !S.next ? '' : 's'}` : '';
   const old = document.activeElement && head.contains(document.activeElement) ? document.activeElement.dataset.act : null;
   if (TV && S.section === 'search') { head.innerHTML = `<div class="top"><h1>Search</h1></div>`; return $('#gotchips') && ($('#gotchips').innerHTML = chips.join('')); }
-  head.innerHTML = `<div class="top"><h1 class="ell${seg || !TV && S.section === 'search' ? ' unseen' : ''}">${esc(seg ? phoneTab[1] : title())}</h1><span class="count">${count}</span>${seg}${S.section === 'search' ? `<div class="ask">${ico('search')}<input id="q" type="search" placeholder="A title, a nickname, or what it is about" value="${esc(S.query)}" enterkeyhint="search" autocomplete="off">${N && N.voice ? `<button class="round" data-voice aria-label="Speak">${ico('mic')}</button>` : ''}</div>` : ''}${TV ? '' : `<button class="round" data-set aria-label="Settings">${ico('gear')}</button>`}</div>${S.section === 'search' ? '<div class="got-it" id="understood"></div>' : ''}<div class="chips" data-row>${chips.join('')}</div>`;
+  head.innerHTML = `<div class="top"><h1 class="ell${seg || !TV && S.section === 'search' ? ' unseen' : ''}">${esc(seg ? phoneTab[1] : title())}</h1><span class="count">${count}</span>${seg}${S.section === 'search' ? `<div class="ask">${ico('spark')}<input id="q" type="search" placeholder="A title, or describe it" value="${esc(S.query)}" enterkeyhint="search" autocomplete="off">${N && N.voice ? `<button class="round" data-voice aria-label="Speak">${ico('mic')}</button>` : ''}</div>` : ''}${TV ? '' : `<button class="round" data-set aria-label="Settings">${ico('gear')}</button>`}</div><div class="chips" data-row>${chips.join('')}</div>`;
   if (old && TV) { const b = $$('.chip', head).find(x => x.dataset.act === old) || $('.chip', head); if (b) light(b); }
   const q = $('#q');
   if (q) q.oninput = () => search(q.value);
@@ -289,44 +307,82 @@ async function filters() {
 }
 
 // ---------- search ----------
+/** One box for everything: a title, a kind, or a sentence about what happens in it. Below it, things to start from. */
+let hub = null, shown_ = 0;
+const hint = () => { const all = (hub && hub.ideas || []).concat(['Death Note', 'a guy writes names in a notebook', 'like Naruto but shorter']); return all[shown_ % all.length]; };
 function searchPage() {
   S.busy = false;
-  if (TV) {
-    body.innerHTML = `<div class="find" style="position:absolute;inset:0 0 0 calc(5*var(--u))"><div class="ask">${ico('search')}<span id="typed"></span><i id="understood"></i></div><div><div class="keys">${N && N.voice ? `<button class="six" data-f data-voice>${ico('mic')}Voice search</button>` : ''}${[...'abcdefghijklmnopqrstuvwxyz0123456789'].map(k => `<button data-f data-key="${k}">${k.toUpperCase()}</button>`).join('')}<button class="two" data-f data-key=" ">Space</button><button class="two" data-f data-key="del">Delete</button><button class="two" data-f data-key="clear">Clear</button></div><div class="past"></div></div><div class="got"><div class="chips" data-row id="gotchips"></div><div class="grid" id="got"></div></div></div>`;
-    light($('.keys button', body));
-  } else body.innerHTML = '<div class="past"></div><div class="grid" id="got"></div>';
-  past();
+  body.innerHTML = `${TV ? `<div class="askline" data-row><button class="ask" data-f data-ask aria-label="Search">${ico('spark')}<span id="typed"></span></button>${N && N.voice ? `<button class="say" data-f data-voice>${ico('mic')}Speak</button>` : ''}</div>` : ''}<div class="heard" id="heard"></div>${TV ? '<div class="chips" data-row id="gotchips"></div>' : ''}<div class="start" id="start"></div><div class="grid" id="got"></div><div id="more"></div>`;
+  if (TV) light($('.ask', body));
   search(S.query, true);
+  start();
 }
-function past() {
-  const p = $('.past', body);
-  if (p) p.innerHTML = `<h4>${boot.fresh ? 'Try one of these' : 'Recent searches'}</h4>` + boot.recent.slice(0, 5).map(r => `<button data-f data-try="${esc(r)}">${ico(boot.fresh ? 'spark' : 'clock')}${esc(r)}</button>`).join('');
+async function start() {
+  const mine = turn;
+  try { hub = await call('discover'); if (S.section === 'search') starting(); const more = await call('discover', { fresh: true }); if (more) { hub = more; if (S.section === 'search' && mine <= turn) starting(); } } catch (e) { console.warn(e.message); if (!hub) { hub = { rows: [], ideas: [], cats: [], recent: [] }; starting(); } }
 }
+function starting() {
+  const box = $('#start');
+  if (!box || !hub) return;
+  const f = document.activeElement, was = f && box.contains(f) ? f.dataset.try || f.dataset.pick || f.dataset.id : null, on = S.choice.cats || [];
+  hub.rows.forEach(r => note(r.items));
+  const chips = (name, list, one) => list.length ? `<section class="row"><h3>${name}</h3><div class="line chipline" data-row>${list.map(one).join('')}</div></section>` : '';
+  box.innerHTML = chips('Ask for anything', hub.ideas, x => `<button class="idea" data-f data-try="${esc(x)}">${ico('spark')}${esc(x)}</button>`) +
+    chips('Or pick a category', hub.cats, x => `<button class="idea small${on.includes(x) ? ' on' : ''}" data-f data-pick="${esc(x)}">${esc(x)}</button>`) +
+    chips('Lately', boot.fresh ? [] : boot.recent.slice(0, 6), x => `<button class="idea small" data-f data-try="${esc(x)}">${ico('clock')}${esc(x)}</button>`) +
+    (hub.rows.length ? hub.rows.map(r => `<section class="row"><h3>${esc(r.name)}</h3><div class="line" data-row>${r.items.map(c => card(c)).join('')}</div></section>`).join('') : wait);
+  if (was && TV) light($$('[data-f]', box).find(b => (b.dataset.try || b.dataset.pick || b.dataset.id) === was), true);
+  asking();
+}
+/** What the box says, and whether the page shows results or things to start from. */
+function asking() {
+  const asked = !!(S.query.trim() || (S.choice.cats || []).length), t = $('#typed'), q = $('#q');
+  if (t) { t.textContent = S.query || `Try “${hint()}”`; t.className = S.query ? '' : 'ph'; }
+  if (q) q.placeholder = innerWidth > 480 ? `A title, or describe it: “${hint()}”` : 'A title, or describe it';
+  if ($('#start')) { $('#start').hidden = asked; $('#got').hidden = !asked; $('#more').hidden = !asked; }
+}
+/** On a TV the box opens the keyboard. */
+async function prompt_() {
+  const said = await words('What are you looking for?', S.query, 'text', { icon: 'spark', note: 'A title, a category, or describe it: what happens, the mood, how long, “like” another one', holds: hint(), done: 'Search', most: 120 });
+  if (said === null) return;
+  await search(said.trim(), true);
+  if (said.trim()) { remember(); light($('#got .card') || $('.ask', body)); }
+}
+const remember = () => S.query.trim().length > 2 && call('remember', { text: S.query }).then(r => { boot.recent = r; boot.fresh = false; }).catch(() => 0);
 async function search(q, now) {
   S.query = q;
-  const mine = ++turn;
-  if (TV) { const t = $('#typed'); if (t) t.outerHTML = q ? `<span id="typed">${esc(q)}</span>` : '<span id="typed" class="ph">A title, a nickname, or what it is about</span>'; } else if ($('.past', body)) $('.past', body).hidden = !!q.trim();
-  for (const online of [false, true]) {
-    if (!now || online) await sleep(online ? 650 : 90);
+  const mine = ++turn, cats_ = (S.choice.cats || []).length;
+  asking();
+  if (!q.trim() && !cats_) { S.items = []; $('#heard').innerHTML = ''; $('#got').innerHTML = ''; $('#more').innerHTML = ''; return TV ? heading() : refreshChips(); }
+  for (const online of now ? [true] : [false, true]) {
+    if (!now) await sleep(online ? 800 : 90);
     if (mine !== turn) return;
+    if (online) $('#heard').innerHTML = `<span class="think">${ico('spark')}Looking</span>`;
     let r;
     try { r = await call('search', { text: q, choice_: S.choice, online }); } catch (e) { return trouble(e); }
     if (mine !== turn || S.section !== 'search') return;
     S.items = note(r.items); S.told = r.choice; S.choice = r.choice.d;
-    const u = $('#understood'); if (u) u.textContent = r.understood;
+    $('#heard').innerHTML = r.heard.length ? `<b>Looking for</b>${r.heard.map(x => `<span>${esc(x)}</span>`).join('')}` : '';
     const chips = $('.chips', TV ? body : head), had = !!(chips && chips.children.length);
-    if (!!q !== had || online) TV ? heading() : refreshChips();
+    if (!had || online) TV ? heading() : refreshChips();
     const g = $('#got'), f = document.activeElement, i = g.contains(f) ? $$('.card', g).indexOf(f) : -1;
     g.innerHTML = r.items.map(c => card(c)).join('') || (r.message ? message(r.message) : '');
-    if (i >= 0 && TV) light($$('.card', g)[i] || $('.card', g) || $('.keys button', body));
-    if (!q.trim()) return;
+    if (r.more) note(r.more.items);
+    $('#more').innerHTML = r.more && r.more.items.length ? `<section class="row"><h3>${esc(r.more.name)}</h3><div class="line" data-row>${r.more.items.map(c => card(c)).join('')}</div></section>` : '';
+    if (i >= 0 && TV) light($$('.card', g)[i] || $('.card', g) || $('.ask', body));
   }
 }
+async function pickCat(name) {
+  const on = S.choice.cats || [];
+  S.choice.cats = on.includes(name) ? on.filter(x => x !== name) : [...on, name];
+  await search(S.query, true);
+  if (TV) light($('#got .card') || $('.ask', body));
+}
 function refreshChips() {       // on a phone the text box must keep its focus
-  const c = S.told, chips = S.query ? [chip('Filter', 'filter', 'filter', c.tokens.length), chip(c.sort, 'sort', 'sort'), ...c.tokens.map((t, i) => chip(t[2], 'close', 'drop:' + i, true))] : [];
+  const c = S.told, chips = c && (S.query || (S.choice.cats || []).length) ? [chip('Filter', 'filter', 'filter', c.tokens.length), chip(c.sort, 'sort', 'sort'), ...c.tokens.map((t, i) => chip(t[2], 'close', 'drop:' + i, true))] : [];
   $('.chips', head).innerHTML = chips.join('');
 }
-window.__voice = said => { if (!said) return; if (S.section !== 'search') return; const q = $('#q'); if (q) q.value = said; search(said, true).then(() => { const c = $('#got .card'); if (TV && c) light(c); }); };
+window.__voice = said => { if (!said) return; if (S.section !== 'search') return; const q = $('#q'); if (q) q.value = said; search(said, true).then(() => { remember(); const c = $('#got .card'); if (TV && c) light(c); }); };
 
 // ---------- one title ----------
 async function open(id, { surprised } = {}) {
@@ -383,7 +439,7 @@ async function settle() {
   if (['mylist', 'watched'].includes(S.section)) return again();
   if (S.section === 'home') freshHome(turn);
 }
-async function save(id) { const on = await call('save', { id }); if (cards[id]) cards[id].saved = on; toast(on ? 'Added to My list' : 'Removed from My list'); marks(id); }
+async function save(id) { const { on, said } = await call('save', { id }); if (cards[id]) cards[id].saved = on; toast(said || (on ? 'Added to My list' : 'Removed from My list')); marks(id); }
 function marks(id) { for (const b of $$(`.card[data-id="${id}"]`)) { const c = cards[id], m = $('.mark', b), i = c.watched ? 'check' : c.saved ? 'bookmarked' : ''; if (m) m.remove(); if (i) $('.pic', b).insertAdjacentHTML('beforeend', `<span class="mark">${ico(i)}</span>`); } }
 async function rate(id, sub = 'How was it?') {
   const c = cards[id], rows = boot.rate.map(([n, v], i) => ({ label: n, icon: RATED[i], on: c.watched && c.score === v }));
@@ -405,6 +461,7 @@ async function hold(id, kind) {
   const rows = [['watch', c.next > 1 ? `Watch episode ${c.next}` : 'Watch', 'play'], ['save', c.saved ? 'Remove from my list' : 'Add to my list', c.saved ? 'bookmarked' : 'bookmark'], ['rate', c.watched ? 'Watched' : 'Mark as watched', c.watched ? 'check' : 'eye', c.watched ? 'Change your rating or remove it' : ''], ['open', 'About this title', 'text']];
   if (c.way && c.way.site) rows.push(['other', 'Watch elsewhere', 'puzzle', 'Pick another service']);
   if (!c.movie && !c.watched) rows.push(['seen', 'Episodes seen', 'eye', '', String(c.seen)]);
+  if (!c.watched) rows.push(['notforme', c.off ? 'Give it another chance' : 'Not for me', c.off ? 'refresh' : 'close', c.off ? '' : 'Stops suggesting it, and marks it as dropped']);
   if (kind === 'continue') rows.push(['hide', 'Remove from this row', 'close', 'Until you watch more of it']);
   const i = await ask(c, c.meta.join('  \u00b7  '), rows.map(r => ({ label: r[1], icon: r[2], note: r[3], value: r[4] })));
   const what = i < 0 ? '' : rows[i][0];
@@ -414,6 +471,7 @@ async function hold(id, kind) {
   if (what === 'open') return open(id);
   if (what === 'seen') await tellSeen(id);
   if (what === 'hide') await call('hide', { id });
+  if (what === 'notforme') { const r = await call('notforme', { id }); c.off = r.off; cards[id] = c; toast(r.said, 4000); if (r.off && !['mylist', 'watched'].includes(S.section)) { if (TV) { const b = $(`.card[data-id="${id}"]`, body); if (b && b.nextElementSibling) light(b.nextElementSibling); } $$(`.card[data-id="${id}"]`, body).forEach(b => b.remove()); } }
   if (what) settle(id);
 }
 
@@ -543,20 +601,44 @@ async function connect() {
     if (r.done || r.changed) { toast('Reading your lists', 6000); const got = await call('lists'); boot.connected = got.connected; toast(got.problems[0] || `Your lists have ${got.titles} titles`); go(S.section); }
   } catch (e) { trouble(e); }
 }
-async function read(name, what) {
-  let text;
-  try { text = await call('legal', { what }); } catch (e) { return trouble(e); }
+/** Shows what would change on the accounts first. */
+async function match() {
+  toast('Reading your lists', 8000);
+  let p;
+  try { p = await call('match'); } catch (e) { return trouble(e); }
+  if (p.same) { await call('match', { act: 'go' }); boot = await call('boot'); return toast('Your lists already match, and Lantern keeps them that way', 6000); }
+  if (p.instead) return toast(p.instead, 6000);
+  toast.off();
+  for (;;) {
+    const i = await menu('Keep my lists matched', [{ label: `Make ${p.total === 1 ? 'this change' : `these ${p.total} changes`}`, icon: 'check', note: 'Nothing is removed or set back. AniList may show them in your activity' }, { label: 'See every change', icon: 'text' }, { label: 'Not now', icon: 'close' }], { sub: p.lines.join('. ') });
+    if (i === 1) { await new Promise(yes => { read('Every change', '', p.text).then(l => l.gone = yes); }); continue; }
+    if (i !== 0) return;
+    break;
+  }
+  try { await call('match', { act: 'go' }); boot = await call('boot'); } catch (e) { return trouble(e); }
+  toast('Matching your lists. It goes on while you use Lantern, and stays on in Settings.', 6000);
+  for (let n = 0; n < 700; n++) {
+    await sleep(5000);
+    let left; try { left = await call('match', { act: 'left' }); } catch (e) { continue; }
+    if (!left) { toast('Your lists match now', 5000); await call('lists').catch(() => 0); return settle(); }
+  }
+}
+async function read(name, what, text) {
+  try { text = text || await call('legal', { what }); } catch (e) { return trouble(e); }
   const l = layer(`${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<h2>${esc(name)}</h2><div class="read" data-f tabindex="0">${esc(text)}</div>`, 'page');
   l.onclick = e => { if (e.target.closest('.leave')) close(l); };
   if (TV) light($('.read', l));
+  return l;
 }
 async function settings() {
   const get = k => boot.settings[k], onoff = k => get(k) === 'true' ? 'On' : 'Off', cycle = (k, all) => all[(all.findIndex(x => x[0] === get(k)) + 1) % all.length][0];
   const SIZE = [['normal', 'Normal'], ['large', 'Large'], ['small', 'Small']], LOOK = [['auto', 'Automatic'], ['tv', 'TV'], ['phone', 'Phone']];
-  let keys, redo = false, leaveTo = null;
+  let keys, redo = false, leaveTo = null, left = 0;
+  try { left = await call('match', { act: 'left' }); } catch (e) { console.warn(e.message); }
   const rows = () => {
     const c = boot.connected.map(x => x.label);
     const all = [['people', 'Who is watching', 'person', 'Lists, picks and accounts for each person', boot.person.name], ['accounts', 'Accounts', 'link', c.join(', ') || 'Connect AniList, MyAnimeList or Kitsu', c.length ? `${c.length} connected` : ''],
+      ['sync', 'Keep my lists matched', 'refresh', 'Copies what is new between AniList and MyAnimeList', left ? `${left} to go` : onoff('sync')],
       ['size', 'Pictures', 'tiles', 'How big titles are shown', SIZE.find(x => x[0] === get('size'))[1]], ['interface', 'Made for', TV ? 'tv' : 'phone', 'Remote control or touch', LOOK.find(x => x[0] === get('interface'))[1]], ['titles', 'Names in', 'text', 'As titles are shown and searched', get('titles') === '1' ? 'Romaji' : 'English'],
       ['spoilers', 'Hide synopses', 'hide', 'Keeps stories free of spoilers', onoff('spoilers')], ['report', 'Update my accounts', 'send', 'With what you watch, once you have signed in', onoff('report')], ['alerts', 'New episode alerts', 'bell', 'For titles you follow', onoff('alerts')]];
     if (N) all.push(['access', 'Notice episodes by itself', 'eye', N.canSee() ? 'Lantern can see what other apps play' : 'Lets Lantern see what Crunchyroll and others play', N.canSee() ? 'On' : 'Off']);
@@ -568,7 +650,8 @@ async function settings() {
   await menu('Settings', rows(), {
     sub: 'Changes are saved as you make them', handler: async i => {
       const k = keys[i];
-      if (['people', 'accounts', 'access', 'privacy', 'notices', 'check'].includes(k)) { leaveTo = k; return null; }
+      if (['people', 'accounts', 'access', 'privacy', 'notices', 'check'].includes(k) || k === 'sync' && get('sync') !== 'true') { leaveTo = k; return null; }
+      if (k === 'sync') { await call('match', { act: 'off' }); left = 0; }
       const v = k === 'size' ? cycle(k, SIZE) : k === 'interface' ? cycle(k, LOOK) : k === 'titles' ? (get(k) === '1' ? '0' : '1') : get(k) === 'true' ? 'false' : 'true';
       boot = { ...boot, ...await call('setting', { key: k, value: v }) };
       if (['size', 'titles', 'spoilers', 'adult', 'interface'].includes(k)) redo = true;
@@ -579,6 +662,7 @@ async function settings() {
   if (leaveTo === 'people') { if (await persons()) { S.group = ''; S.query = ''; for (const k in cards) delete cards[k]; return go('home'); } boot = await call('boot'); return; }
   if (leaveTo === 'accounts') return connect();
   if (leaveTo === 'check') return update(true);
+  if (leaveTo === 'sync') return match();
   if (leaveTo === 'privacy' || leaveTo === 'notices') return read(leaveTo === 'privacy' ? 'Privacy policy' : 'Open-source licenses', leaveTo);
   if (leaveTo === 'access') return access();
   if (redo) { pick(); go(S.section, S.choice, { keep: true }); }
@@ -601,10 +685,11 @@ app.addEventListener('click', e => {
   if (d.play) return S.rows[0] || true ? watch(+d.play).then(() => settle()) : 0;
   if (d.open || d.lead) return open(+(d.open || d.lead));
   if (d.voice !== undefined) return N.voice();
-  if (d.try !== undefined) { const q = $('#q'); if (q) q.value = d.try; return search(d.try, true); }
-  if (d.key !== undefined) return search(d.key === 'del' ? S.query.slice(0, -1) : d.key === 'clear' ? '' : S.query + d.key);
+  if (d.ask !== undefined) return prompt_();
+  if (d.pick) return pickCat(d.pick);
+  if (d.try !== undefined) { const q = $('#q'); if (q) q.value = d.try; return search(d.try, true).then(() => { if (TV) light($('#got .card') || $('.ask', body)); }); }
   if (d.id) {
-    if (S.section === 'search' && S.query.trim().length > 2) call('remember', { text: S.query }).then(r => { boot.recent = r; boot.fresh = false; past(); });
+    if (S.section === 'search') remember();
     if (d.kind === 'continue') return watch(+d.id).then(() => settle());
     return open(+d.id);
   }
@@ -662,8 +747,8 @@ function move(d) {
     if (!q) continue;
     const X = q.left + q.width / 2, Y = q.top + q.height / 2;
     let far;
-    if (side) { if (d === 'left' ? X >= r.left : X <= r.right) continue; if (q.bottom <= r.top + 4 || q.top >= r.bottom - 4) { if (!root.classList.contains('shade') && S.section !== 'search') continue; far = Math.abs(X - x) + 6 * Math.abs(Y - y); } else far = Math.abs(X - x) + .3 * Math.abs(Y - y); }
-    else { if (d === 'up' ? Y >= r.top - 2 : Y <= r.bottom + 2) continue; if (cur.closest('.opts, .kinds') && !(el.closest('.opts, .kinds') === cur.closest('.opts, .kinds') || cur.closest('.kinds') && el.closest('.ends'))) continue; if (S.section === 'search' && root === app && !!cur.closest('.got') !== !!el.closest('.got')) continue; far = 8 * Math.abs(Y - y) + Math.abs(X - x); }
+    if (side) { if (d === 'left' ? X >= r.left : X <= r.right) continue; if (q.bottom <= r.top + 4 || q.top >= r.bottom - 4) { if (!root.classList.contains('shade')) continue; far = Math.abs(X - x) + 6 * Math.abs(Y - y); } else far = Math.abs(X - x) + .3 * Math.abs(Y - y); }
+    else { if (d === 'up' ? Y >= r.top - 2 : Y <= r.bottom + 2) continue; if (cur.closest('.opts, .kinds') && !(el.closest('.opts, .kinds') === cur.closest('.opts, .kinds') || cur.closest('.kinds') && el.closest('.ends'))) continue; far = 8 * Math.abs(Y - y) + Math.abs(X - x); }
     if (far < low) { low = far; best = el; }
   }
   if (best && !side) { const line = best.closest('[data-row]'); if (line && line.last && line.contains(line.last)) best = line.last; else if (line) { const vis = $$('[data-f]', line).filter(e => e.getBoundingClientRect().left >= -1); best = vis.find(e => e.getBoundingClientRect().right > x) || vis[0] || best; if (line.classList.contains('line')) best = vis[0]; } }
@@ -758,5 +843,5 @@ const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.r
   window.__resume();
   setInterval(() => document.hidden || (upkeep(), update()), 20 * 60e3);
 })();
-window.lantern = { go, open, act, light, search, connect, toast };       // for Android and the checks
+window.lantern = { go, open, act, light, search, connect, toast, ask: prompt_ };       // for Android and the checks
 })();

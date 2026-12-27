@@ -93,7 +93,7 @@ class Catalog:
         return r[KNOWN] / 10.0 + r[SCORE] / 100.0
 
     # ----- searching -----
-    def by_name(self, text, limit=30):
+    def by_name(self, text, limit=30, typos=True):
         """[(how well it fits, row)], best first. text: normalised, without the season."""
         if len(text) < 2:
             return []
@@ -105,7 +105,7 @@ class Catalog:
                 out.append((3 if whole in n else 2, r))
             elif all('|' + w in n or ' ' + w in n for w in words) and any(all(w in x for w in words) for x in n.split('|')):
                 out.append((1, r))
-        if not out and len(text) > 4:       # a typing mistake
+        if not out and typos and len(text) > 4:       # a typing mistake
             g = [text[i:i + 3] for i in range(len(text) - 2)]
             near = []
             for r in self.load():

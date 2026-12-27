@@ -51,7 +51,7 @@ class Home:
         fresh = lambda i, m: dict(m, **self.d['cards'].get(i, {}))
         for n, (m, e) in enumerate(entries):
             i = str(m['id'])
-            if e['status'] != lists.NOW or not adult and smart.is_adult(m):
+            if e['status'] != lists.NOW or e.get('left') or not adult and smart.is_adult(m):
                 continue
             m, r = fresh(i, m), eps.get(i) or {}
             out, nxt, part = progress.aired(m, now), progress.after(r, e['progress']), r.get('part') or {}

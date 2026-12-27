@@ -8,7 +8,7 @@ import time
 
 from . import api as api_mod
 
-FRESH = {'anilist': '', 'mal': '', 'malkey': '', 'kitsu': '', 'adult': 'false', 'spoilers': 'false', 'titles': '0', 'view': '0', 'report': 'true', 'alerts': 'true', 'track': 'true'}
+FRESH = {'anilist': '', 'mal': '', 'malkey': '', 'kitsu': '', 'adult': 'false', 'spoilers': 'false', 'titles': '0', 'view': '0', 'report': 'true', 'alerts': 'true', 'track': 'true', 'sync': 'false'}
 
 
 class People:

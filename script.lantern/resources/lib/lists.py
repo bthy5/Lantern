@@ -2,6 +2,7 @@
 
 Only account names are used. No passwords are asked for or stored, and nothing is written to the accounts.
 No Kodi imports."""
+import calendar
 import gzip
 import io
 import json
@@ -63,12 +64,58 @@ def pages(url, base, headers, following, limit=60):
             return
 
 
-def entry(status, score=0, progress=0, when=''):
-    """when: the month it was finished, as '2026-03', if the service says."""
+def entry(status, score=0, progress=0, when='', at=0):
+    """when: the month it was finished, as '2026-03', if the service says. at: when the person last changed it."""
     e = {'status': status, 'score': int(score or 0), 'progress': int(progress or 0)}
     if re.match(r'(19|20)\d\d-(0[1-9]|1[0-2])', when or ''):
         e['when'] = when[:7]
+    if at:
+        e['at'] = int(at)
     return e
+
+
+def moment(text):
+    """'2026-03-04T05:06:07+00:00' as a time, or 0."""
+    m = re.match(r'(\d{4})-(\d\d)-(\d\d)', text or '')
+    return calendar.timegm((int(m.group(1)), int(m.group(2)), int(m.group(3)), 0, 0, 0)) if m else 0
+
+
+LEFT = 90 * 86400
+
+
+def left_behind(m, e, now=None):
+    """Whether they tried a few episodes of something that is all there, and have not come back to it in months."""
+    return e['status'] == NOW and m.get('status') == 'FINISHED' and 0 < e['progress'] <= 3 and (m.get('episodes') or 0) - e['progress'] >= 4 and 0 < e.get('at', 0) < (now or time.time()) - LEFT
+
+
+def series(m):
+    return {smart.split_season(smart.norm(n))[0] for n in smart.names(m)} - {''}
+
+
+def dropped(history):
+    """What the shows they gave up on are called, without the season."""
+    return set().union(*(series(m) for m, e in history if e['status'] == DROPPED))
+
+
+class NotForMe:
+    """Titles the person does not want to see suggested."""
+
+    def __init__(self, folder):
+        self.path = os.path.join(folder, 'notforme.json')
+        try:
+            self.d = api_mod.read_json(self.path)
+        except (OSError, ValueError):
+            self.d = {}
+
+    def toggle(self, m):
+        """True if it is not for them from now on."""
+        k = str(m['id'])
+        if k in self.d:
+            del self.d[k]
+        else:
+            self.d[k] = {'media': trim(m), 'at': time.time()}
+        api_mod.write_json(self.path, self.d)
+        return k in self.d
 
 
 # ----- each reader returns {(kind of id, id): entry} and any title details that came along -----
@@ -78,7 +125,7 @@ def read_anilist(api, name, key=''):
     for e in api.anilist_all(name, key):
         m, at = e['media'], e.get('completedAt') or {}
         if not m.get('isAdult') and e.get('status') in names:
-            out['anilist', m['id']] = entry(names[e['status']], e.get('score'), e.get('progress'), '%s-%02d' % (at['year'], at['month']) if at.get('year') and at.get('month') else '')
+            out['anilist', m['id']] = entry(names[e['status']], e.get('score'), e.get('progress'), '%s-%02d' % (at['year'], at['month']) if at.get('year') and at.get('month') else '', e.get('updatedAt'))
             cards[m['id']] = m
     return out, cards
 
@@ -99,7 +146,7 @@ def read_mal(api, name, key=''):
         for x in page.get('data') or []:
             s = x.get('list_status') or {}
             if s.get('status') in names:
-                out['mal', x['node']['id']] = entry(names[s['status']], (s.get('score') or 0) * 10, s.get('num_episodes_watched') or s.get('num_watched_episodes'), s.get('finish_date'))
+                out['mal', x['node']['id']] = entry(names[s['status']], (s.get('score') or 0) * 10, s.get('num_episodes_watched') or s.get('num_watched_episodes'), s.get('finish_date'), moment(s.get('updated_at')))
     return out, {}
 
 
@@ -133,7 +180,7 @@ def read_kitsu(api, name, key=''):
             key = ('anilist', ids['anilist/anime']) if 'anilist/anime' in ids else \
                 ('mal', ids['myanimelist/anime']) if 'myanimelist/anime' in ids else None
             if key:
-                out[key] = entry(names[a['status']], (a.get('ratingTwenty') or 0) * 5, a.get('progress'), a.get('finishedAt'))
+                out[key] = entry(names[a['status']], (a.get('ratingTwenty') or 0) * 5, a.get('progress'), a.get('finishedAt'), moment(a.get('progressedAt') or a.get('updatedAt')))
     return out, {}
 
 
@@ -171,15 +218,15 @@ def merge(a, b):
     if not a or not b:
         return a or b
     best = a if RANK[a['status']] >= RANK[b['status']] else b
-    when = a.get('when') or b.get('when')
-    return dict({'status': best['status'], 'score': a['score'] or b['score'], 'progress': max(a['progress'], b['progress'])}, **({'when': when} if when else {}))
+    when, at = a.get('when') or b.get('when'), max(a.get('at', 0), b.get('at', 0))
+    return dict({'status': best['status'], 'score': a['score'] or b['score'], 'progress': max(a['progress'], b['progress'])}, **dict({'when': when} if when else {}, **({'at': at} if at else {})))
 
 
 class History:
     """Watch history on disk: entries per service by AniList id, and details of those titles."""
 
     def __init__(self, folder, api):
-        self.path, self.api = os.path.join(folder, 'history.json'), api
+        self.path, self.api, self.folder = os.path.join(folder, 'history.json'), api, folder
         try:
             self.d = api_mod.read_json(self.path)
         except (OSError, ValueError):
@@ -244,7 +291,7 @@ class History:
                 continue
             cards.setdefault(i, m)
             whole = m.get('episodes') or (1 if m.get('format') == 'MOVIE' else 0)
-            mine_ = entry(DONE if whole and r['seen'] >= whole else NOW, 0, r['seen'], time.strftime('%Y-%m', time.localtime(r['at'])) if whole and r['seen'] >= whole and not r.get('said') else '')
+            mine_ = entry(DONE if whole and r['seen'] >= whole else NOW, 0, r['seen'], time.strftime('%Y-%m', time.localtime(r['at'])) if whole and r['seen'] >= whole and not r.get('said') else '', r.get('at') or 0)
             old = out.pop(i, None)
             if r.get('said') and old and old['status'] != DONE:      # the number the person gave counts
                 old = dict(old, progress=0)
@@ -256,7 +303,12 @@ class History:
             e = merge(entry(DONE, x.get('score'), 0, time.strftime('%Y-%m', time.localtime(at)) if at else ''), out.pop(i, None))
             mine[i] = dict(e, score=x.get('score') or e['score'])       # a rating given here wins
         mine.update(out)
-        return [(cards[i], e) for i, e in mine.items() if i in cards]
+        for i, x in NotForMe(self.folder).d.items():
+            cards.setdefault(i, x['media'])
+            if (marked or {}).get(i) or ((eps or {}).get(i) or {}).get('at', 0) > x['at']:
+                continue        # they changed their mind
+            mine[i] = dict(mine.get(i) or entry(DROPPED), status=DROPPED)
+        return [(cards[i], dict(e, left=True) if left_behind(cards[i], e) else e) for i, e in mine.items() if i in cards]
 
 
 def trim(m):
@@ -282,7 +334,7 @@ def liking(e, usual=70):
     """How much a watched title says about taste, from about -1.5 to 2. Scores count against the person's own average."""
     if e['status'] == PLANNED:
         return 0
-    w = STATUS_WEIGHT[e['status']]
+    w = -.25 if e.get('left') else STATUS_WEIGHT[e['status']]
     if e['score']:
         w = (.8 if w > 0 else w) + max(-1.5, min(1.2, (e['score'] - usual) / 20.0))
     return w

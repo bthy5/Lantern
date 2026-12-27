@@ -11,6 +11,9 @@ def install(L, H):
     real = K.fake_post
     def post(self, q, v, token=''):
         d = real(self, q, v, token)
+        if v.get('id_in') and self.catalog.load():        # titles from the real catalog, with made-up pictures
+            rows, have = {r[0]: r for r in self.catalog.load()}, {m['id'] for m in d['Page']['media']}
+            d['Page']['media'] = d['Page']['media'] + [dict(self.catalog.light(rows[i]), synonyms=[], description='Made up.', bannerImage='/art/b/%d' % (i % 97), coverImage={k: '/art/p/%d' % (i % 97) for k in ('extraLarge', 'large', 'medium')}) for i in v['id_in'] if i in rows and i not in have]
         if 'Media(id' in q:
             d['Media']['externalLinks'] = [{'site': 'Crunchyroll', 'url': 'https://www.crunchyroll.com/x', 'type': 'STREAMING', 'color': '#F88B24'}, {'site': 'HIDIVE', 'url': 'https://www.hidive.com/x', 'type': 'STREAMING', 'color': '#03A9F4'},
                                              {'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INFO', 'language': 'Japanese'}]

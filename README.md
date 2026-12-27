@@ -8,7 +8,7 @@ One place for everything anime: find what to watch next, keep a record of what y
 
 ## What it does
 
-**Finds your next anime.** For you ranks titles you have not seen by what you watch, how you rated it, what other viewers think, and what fans of your favorites suggest, and says why each one is there. Home adds the next seasons of shows you finished. There are also 48 categories you can mix, Surprise me for when you cannot decide, one panel for every filter, and a search that understands nicknames, typos and descriptions such as "sad romance movie" or "like Death Note".
+**Finds your next anime.** For you ranks titles you have not seen by what you watch, how you rated it, what other viewers think, and what fans of your favorites suggest, and says why each one is there. Home adds the next seasons of shows you finished. There are also 48 categories you can mix, Surprise me for when you cannot decide, one panel for every filter, and a search you can ask in your own words, such as "a guy writes names in a notebook" or "like Naruto but shorter".
 
 **Keeps your watch history in one place.** Lantern reads your AniList, MyAnimeList and Kitsu lists into one history. It notes the episodes you play in any Kodi add-on, asks what you watched when you come back from a streaming app, and can update AniList and MyAnimeList for you.
 
@@ -78,6 +78,18 @@ Crunchyroll, HIDIVE and other streaming apps do not tell Kodi what was watched i
 
 After signing in, episodes go to AniList and MyAnimeList too. Lantern looks at the list first and only ever moves it forward. Adult titles are never sent.
 
+## Keep my lists matched
+
+Off until you turn it on in Settings, once you have signed in to AniList or MyAnimeList. Lantern reads all your lists, Kitsu included, together with what you watched and saved in Lantern, and shows what is missing on each account. After you agree it fills the gaps in the background, and adds what is new a few times a day. It adds titles, moves them forward and fills in missing ratings. It never removes, sets back or rates over anything. Kitsu itself is only read. AniList may show the changes in your activity.
+
+While it is on, titles you add to My list also go to both accounts as plan to watch.
+
+## Titles you left, and Not for me
+
+A finished show you stopped after one to three episodes and have not touched for three months leaves Continue watching. It stays in My list, marked with the episode you left at, and counts a little against similar picks. Your accounts are not changed.
+
+Hold OK on any title for Not for me. Lantern then stops suggesting it and its other seasons, and marks it as dropped on AniList and MyAnimeList if you have signed in and Update my accounts is on. Searching for it by name still finds it, and Give it another chance undoes it in Lantern. Your accounts keep it as dropped until you watch it again or change it there.
+
 ## Surprise me
 
 On Home and For you. Say what you are in the mood for and how much time you have, and Lantern opens one title to try. Another one brings the next. Most come from For you, the rest are well rated by viewers. Titles on your lists, and other seasons of them, never come up.
@@ -106,9 +118,20 @@ Showcase, Poster grid, Large posters, Small posters, Posters with details, Wide 
 
 Press left on the menu and a Settings button slides out.
 
-## Voice search
+## Search
 
-On Android and Google TV, Search has a Voice search button. Press it and speak a title, a nickname or a description. It uses Kodi's own voice typing, which needs Google's speech input on the device and microphone permission for Kodi.
+One box for everything. Ask for:
+
+- a title, a nickname, or something close to either: "aot season 3", "atack on titen"
+- a category, or several: "funny isekai", "90s space, dubbed"
+- something like what you know: "like Death Note but funnier", "Monster and Pluto"
+- what happens in it: "octopus teacher", "boy with a ninja fox inside him"
+
+Search shows what it understood, and Filter narrows it down further. This is worked out on the device from tags, titles and a list of descriptions for well known shows. It is not an AI chat, so an unusual description can miss. Before you ask, the page suggests titles from what you have watched, new ones each day.
+
+### Voice search
+
+On Android and Google TV, Search has a Speak button. Press it and speak a title, a nickname or a description. It uses Kodi's own voice typing, which needs Google's speech input on the device and microphone permission for Kodi.
 
 ## Adults-only category
 

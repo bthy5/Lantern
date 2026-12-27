@@ -1,5 +1,15 @@
 # Changes
 
+## 2.7.0
+
+- A new search page. One box takes a title, a category or a description, such as "a guy writes names in a notebook", "like Naruto but shorter" or "sad movie from the 90s, dubbed", and shows what it understood. The letters on screen are gone; pressing the box opens the keyboard.
+- Before you ask, the page shows titles picked from what you watch: because you liked one, hidden gems, short ones for a weekend, this season, and something different. New titles show how well they fit you. Searching for a title also brings similar ones.
+- A finished show you left after a few episodes, untouched for three months, leaves Continue watching and counts a little against similar picks. It stays in My list, marked with where you left it.
+- Not for me, when you hold OK on a title, stops it and its other seasons from being suggested, and marks it as dropped on the accounts you signed in to. Give it another chance takes that back in Lantern.
+- Keep my lists matched, in Settings, brings AniList and MyAnimeList together and keeps them that way. It is off until you turn it on, and shows every change first. It adds titles, moves them forward and fills in missing ratings. Nothing is removed, set back or rated over. While it is on, titles you add to My list go to both as plan to watch.
+- In the app, a page opened from a menu no longer closes by itself.
+- The privacy policy covers this, and asks again the next time you connect an account.
+
 ## 2.6.2
 
 - The app looks for a new version as soon as it opens and each time you come back to it, instead of after everything else had loaded.

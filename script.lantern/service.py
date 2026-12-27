@@ -11,10 +11,12 @@ import xbmcvfs
 
 from resources.lib import accounts
 from resources.lib import api as api_mod
+from resources.lib import ask
 from resources.lib import dubs
 from resources.lib import foryou
 from resources.lib import home
 from resources.lib import lists
+from resources.lib import match
 from resources.lib import people
 from resources.lib import progress
 from resources.lib import smart
@@ -69,8 +71,15 @@ def prepare(folder, api):
             return      # someone else took over meanwhile
         history = lists.History(folder, api)
         history.refresh(foryou.sources(folder, setting, log)[0])
-        home.prepare(folder, api, history.all(marked, progress.Progress(folder).d['eps']), saved(folder))
+        everything = history.all(marked, progress.Progress(folder).d['eps'])
+        home.prepare(folder, api, everything, saved(folder))
+        finder = ask.Finder(api, dubs.Dubs(base()))
+        finder.learn(everything)
+        ask.Page(folder).refresh(finder)
+        match.keep(history, everything, saved(folder), folder, setting)
     attempt('Home', rows)
+    if setting('report') != 'false' and not xbmcgui.Window(10000).getProperty('lantern.sending'):
+        threading.Thread(target=attempt, args=('Accounts', accounts.Accounts(folder, lists.helper_address(base())).send_late), daemon=True).start()
 
 
 def announce(folder, api, last, now):
