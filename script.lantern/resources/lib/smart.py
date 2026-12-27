@@ -57,7 +57,10 @@ CATEGORIES = [
     ('Seinen', 'Made for', [(T, 'Seinen')]),
     ('Josei', 'Made for', [(T, 'Josei')]),
     ('Adult casts', 'Made for', [(T, 'Primarily Adult Cast')]),
+    ('Hentai', 'Adults only', [(G, 'Hentai')]),
 ]
+ADULT = 'Hentai'                        # listed only when the setting is on
+NEVER = ('Loli', 'Shota')               # adult titles with these tags are never shown
 CAT = {c[0]: c for c in CATEGORIES}
 
 # everyday words -> category
@@ -329,6 +332,18 @@ def year_choices(now=None):
     y = time.localtime(now).tm_year
     out = [('Any year', None)] + [(str(i), (i, i)) for i in range(y, y - 6, -1)]
     return out + [('%ds' % d, (d, d + 9)) for d in range(y // 10 * 10, 1979, -10)] + [('Before 1980', (1900, 1979))]
+
+
+def is_adult(m):
+    return bool(m.get('isAdult')) or ADULT in (m.get('genres') or [])
+
+
+def barred(m):
+    return is_adult(m) and any(t['name'] in NEVER for t in m.get('tags') or [])
+
+
+def categories(adult=False):
+    return [c for c in CATEGORIES if adult or c[0] != ADULT]
 
 
 def keep(m, f, cats=()):

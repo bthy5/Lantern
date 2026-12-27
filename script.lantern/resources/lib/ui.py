@@ -64,6 +64,10 @@ class Store:
             self.save()
 
 
+def adults():
+    return ADDON.getSetting('adult') == 'true'
+
+
 def title_of(m):
     t = m.get('title') or {}
     first, second = ('romaji', 'english') if ADDON.getSetting('titles') == '1' else ('english', 'romaji')
@@ -187,7 +191,7 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         badges, msg = [], ''
         try:
             if tab == 0:
-                row = self.api.watch_order(self.media['id'])
+                row = self.api.watch_order(self.media['id'], smart.is_adult(self.media))
                 badges = ['%d%s' % (i + 1, '  This one' if m['id'] == self.media['id'] else '') for i, m in enumerate(row)]
                 if len(row) < 2:
                     msg = 'This one stands alone. Nothing to watch before or after it.'
@@ -330,7 +334,8 @@ class MainWindow(xbmcgui.WindowXML):
     def load_index(self):
         self.index.add(self.api.load_index())
         for m in list(self.store.d['saved'].values()):
-            self.index.add([m])
+            if not smart.is_adult(m):       # these stay out of search
+                self.index.add([m])
 
     # ----- layout helpers -----
     def fill_rail(self):
@@ -359,7 +364,7 @@ class MainWindow(xbmcgui.WindowXML):
             self.setProperty('busy', '')
             c = self.getControl(74)
             c.reset()
-            c.addItems([plain(n, group=g) for n, g, _ in smart.CATEGORIES])
+            c.addItems([plain(n, group=g) for n, g, _ in smart.categories(adults())])
             self.setProperty('view', 'categories')
             self.focus(74)
         elif section == 'search':
@@ -430,7 +435,7 @@ class MainWindow(xbmcgui.WindowXML):
                 return
             self.sort = sorts[i][1]
         elif k == 'mix':
-            all_names = [n for n, _, _ in smart.CATEGORIES]
+            all_names = [n for n, _, _ in smart.categories(adults() or smart.ADULT in self.cats)]
             r = xbmcgui.Dialog().multiselect('Show titles that fit all of these', all_names, preselect=[all_names.index(x) for x in self.cats])
             if r is None:
                 return
@@ -512,7 +517,7 @@ class MainWindow(xbmcgui.WindowXML):
         self.setProperty('count', '%d%s titles' % (len(self.items), '+' if self.more else '') if self.items else '')
 
     def my_list(self):
-        out = [(m, '') for m in reversed(list(self.store.d['saved'].values()))]
+        out = [(m, '') for m in reversed(list(self.store.d['saved'].values())) if adults() or not smart.is_adult(m)]
         user = ADDON.getSetting('anilist').strip()
         if user:
             known = {m['id'] for m, _ in out}
@@ -694,7 +699,7 @@ class MainWindow(xbmcgui.WindowXML):
         elif cid == 73:
             self.chip()
         elif cid == 74:
-            self.go('categories', [smart.CATEGORIES[pos][0]])
+            self.go('categories', [self.getControl(74).getSelectedItem().getLabel()])
         elif cid == 70:
             self.set_query(self.query + KEYS[pos])
         elif cid == 76:

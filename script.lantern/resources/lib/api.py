@@ -17,7 +17,7 @@ nextAiringEpisode{airingAt episode} tags{name rank isMediaSpoiler}'''
 TYPES = {'page': 'Int', 'sort': '[MediaSort]', 'search': 'String', 'status': 'MediaStatus', 'status_not': 'MediaStatus',
          'format': 'MediaFormat', 'genre_in': '[String]', 'tag_in': '[String]', 'startDate_greater': 'FuzzyDateInt',
          'startDate_lesser': 'FuzzyDateInt', 'episodes_greater': 'Int', 'episodes_lesser': 'Int', 'id_in': '[Int]',
-         'season': 'MediaSeason', 'seasonYear': 'Int', 'minimumTagRank': 'Int'}
+         'season': 'MediaSeason', 'seasonYear': 'Int', 'minimumTagRank': 'Int', 'tag_not_in': '[String]'}
 
 
 class ApiError(Exception):
@@ -63,15 +63,17 @@ class Api:
         write_json(path, data)
         return data
 
-    def page(self, ttl=3600, **args):
+    def page(self, ttl=3600, adult=False, **args):
         """Returns (media list, has more)."""
         args = {k: v for k, v in args.items() if v is not None}
         args.setdefault('page', 1)
+        if adult:
+            args['tag_not_in'] = list(smart.NEVER)
         decl = ', '.join('$%s: %s' % (k, TYPES[k]) for k in args)
         use = ', '.join('%s: $%s' % (k, k) for k in args if k != 'page')
-        q = 'query(%s){Page(page:$page, perPage:50){pageInfo{hasNextPage} media(type:ANIME, isAdult:false, %s){%s}}}' % (decl, use, CARD)
+        q = 'query(%s){Page(page:$page, perPage:50){pageInfo{hasNextPage} media(type:ANIME, isAdult:%s, %s){%s}}}' % (decl, 'true' if adult else 'false', use, CARD)
         p = self.gql(q, args, ttl)['Page']
-        return p['media'], p['pageInfo']['hasNextPage']
+        return [m for m in p['media'] if not smart.barred(m)], p['pageInfo']['hasNextPage']
 
     def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None):
         """One screenful of titles. Reads extra pages when mixed categories thin the results."""
@@ -86,9 +88,11 @@ class Api:
             a['episodes_greater'], a['episodes_lesser'] = f['length'][0] - 1, f['length'][1] + 1
         if season:
             a['season'], a['seasonYear'] = season
+        adult = smart.ADULT in cats
         if cats:
             # ask AniList for the narrowest category, check the rest here
             lead = next((c for c in cats if all(k == smart.T for k, _ in smart.CAT[c][2])), cats[0])
+            lead = smart.ADULT if adult else lead
             kinds = {k for k, _ in smart.CAT[lead][2]}
             if kinds == {smart.T}:
                 a['tag_in'], a['minimumTagRank'] = [v for _, v in smart.CAT[lead][2]], smart.TAG_RANK
@@ -96,7 +100,7 @@ class Api:
                 a['genre_in'] = [v for k, v in smart.CAT[lead][2] if k == smart.G]
         got, more = [], True
         for _ in range(4):
-            media, more = self.page(page=page, **a)
+            media, more = self.page(page=page, adult=adult, **a)
             got += [m for m in media if all(smart.in_category(m, c) for c in cats)]
             page += 1
             if len(got) >= 21 or not more:
@@ -123,7 +127,7 @@ class Api:
         studios(isMain:true){nodes{name}} recommendations(sort:RATING_DESC,perPage:12){nodes{mediaRecommendation{isAdult type %s}}}}}''' % (CARD, CARD)
         return self.gql(q, {'id': mid}, 43200)['Media']
 
-    def watch_order(self, mid):
+    def watch_order(self, mid, adult=False):
         """Follow sequels, prequels and side stories; oldest release first."""
         q = '''query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME){isAdult %s
         relations{edges{relationType node{id type}}}}}}''' % CARD
@@ -141,7 +145,7 @@ class Api:
                         todo.add(e['node']['id'])
             todo = [i for i in todo if i not in found and i not in seen]
         date = lambda m: tuple((m.get('startDate') or {}).get(k) or 99999 for k in ('year', 'month', 'day'))
-        return sorted((m for m in found.values() if not m.get('isAdult')), key=date)
+        return sorted((m for m in found.values() if (adult or not m.get('isAdult')) and not smart.barred(m)), key=date)
 
     def anilist_watching(self, user):
         q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,status_in:[CURRENT,PLANNING]){

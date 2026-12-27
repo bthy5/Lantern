@@ -39,3 +39,10 @@ msgctxt "#32008"
 msgid "Check for updates when Lantern opens"
 msgstr ""
 
+msgctxt "#32009"
+msgid "Show the Hentai category (adults only, 18+)"
+msgstr ""
+
+msgctxt "#32010"
+msgid "Adds a Hentai category to Categories. These titles stay out of Home, Search, the calendar and episode alerts."
+msgstr ""

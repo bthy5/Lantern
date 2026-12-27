@@ -6,11 +6,12 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true'}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false'}
 CMDS, DIALOG, SHOWN, SENT = [], [], [], []
 
 class LI:
     def __init__(s, label='', label2='', offscreen=False): s.label, s.p, s.art = label, {}, {}
+    def getLabel(s): return s.label
     def setArt(s, a): s.art.update(a)
     def setProperties(s, p):
         assert all(isinstance(v, str) for v in p.values()), p
@@ -23,6 +24,7 @@ class Ctl:
     def size(s): return len(s.items)
     def removeItem(s, i): del s.items[i]
     def selectItem(s, i): s.pos = i
+    def getSelectedItem(s): return s.items[s.pos]
     def getSelectedPosition(s): return s.pos if s.items else -1
 class Win:
     script = None
@@ -102,6 +104,8 @@ for i, line in enumerate(RAW.split('\n')):
       'seasonYear': int(y), 'averageScore': int(sc), 'popularity': 700000 - i * 20000, 'genres': ge.split(','), 'description': d + '<br><br>~!secret ending!~', 'coverImage': {'extraLarge': 'p:%d' % (i + 1), 'large': ''},
       'bannerImage': 'b:%d' % (i + 1), 'startDate': {'year': int(y), 'month': 4, 'day': 1}, 'nextAiringEpisode': None, 'tags': [{'name': t, 'rank': 85, 'isMediaSpoiler': False} for t in ta.split(',')]})
 
+ADULT = [dict(M[0], id=900 + i, title={'english': 'Adult title %d' % i, 'romaji': None, 'native': None}, genres=['Hentai'], tags=[{'name': t, 'rank': 10, 'isMediaSpoiler': False}]) for i, t in enumerate(['Office Lady', 'Loli', 'Shota'])]
+
 def fake_post(self, q, v):
     assert q.count('{') == q.count('}') and q.count('(') == q.count(')'), q
     if 'airingSchedules' in q:
@@ -113,6 +117,8 @@ def fake_post(self, q, v):
     if 'relations' in q:
         ch = {2: [3], 3: [2, 4], 4: [3]}
         return {'Page': {'media': [dict(M[i - 1], isAdult=False, relations={'edges': [{'relationType': 'SEQUEL', 'node': {'id': j, 'type': 'ANIME'}} for j in ch.get(i, [])]}) for i in v['ids']]}}
+    if 'isAdult:true' in q:
+        assert v['genre_in'] == ['Hentai'] and v['tag_not_in'] == ['Loli', 'Shota']; return {'Page': {'pageInfo': {'hasNextPage': False}, 'media': ADULT}}
     out = [m for m in M if (not v.get('genre_in') or set(v['genre_in']) & set(m['genres'])) and (not v.get('tag_in') or set(v['tag_in']) & {t['name'] for t in m['tags']})]
     if v.get('search'): out = [m for m in M if v['search'].lower() in m['title']['english'].lower()]
     return {'Page': {'pageInfo': {'hasNextPage': False}, 'media': out}}

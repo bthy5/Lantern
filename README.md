@@ -29,6 +29,10 @@ Where to watch lists the streaming services for a title and every video add-on i
 
 On Android and Google TV, Search has a Voice search button. Press it and speak a title, a nickname or a description. It uses Kodi's own voice typing, which needs Google's speech input on the device and microphone permission for Kodi.
 
+## Adults-only category
+
+Settings has a switch for a Hentai category. It is off by default. These titles show only in that category, and in My list if you save one there.
+
 ## Release a new version
 
 Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push.

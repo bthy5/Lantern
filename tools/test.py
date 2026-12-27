@@ -120,6 +120,15 @@ assert walk(two, P + 's', at_search=False) == ([], []) and walk(two, P + 't', at
 assert ui.addons.search_entry([row('Search', 'plugin://z/s'), row('New search', 'plugin://z/n')])['file'].endswith('/n')
 assert ui.find_in_library(H.M[0]) == 'ActivateWindow(Videos,videodb://tvshows/titles/7/,return)' and ui.find_in_library(H.M[1]) is None
 H.Win.script = None; w.alive = True; click(9000, R['mylist']); assert len(w.items) == 1
+# adults-only category: off by default, on by choice, and kept to itself
+labels = lambda: [i.label for i in w.getControl(74).items]
+click(9000, R['categories']); assert len(labels()) == 48 and 'Hentai' not in labels()
+H.SET['adult'] = 'true'; click(9000, R['categories']); assert labels()[-1] == 'Hentai'
+click(74, 48); assert [m['id'] for m in w.items] == [900], w.items        # barred tags never show
+w.store.toggle(H.ADULT[0]); click(9000, R['mylist']); assert len(w.items) == 2
+H.SET['adult'] = 'false'; click(9000, R['mylist']); assert len(w.items) == 1
+w.index = smart.Index(); w.load_index(); assert not w.index.search('adult title')
+click(9000, R['home']); assert not any(smart.is_adult(w.entry(m)[0]) for m in w.items)
 def down(*a): raise api.ApiError("Can't reach AniList.")
 api.Api._post = down; w.api.cache = H.tempfile.mkdtemp(); click(9000, R['home']); assert 'reach' in w.getProperty('message')
 print('all UI checks passed')

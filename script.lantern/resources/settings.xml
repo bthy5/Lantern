@@ -5,4 +5,5 @@
 <setting id="spoilers" type="boolean" label="32006"><level>0</level><default>false</default><control type="toggle"/></setting>
 <setting id="alerts" type="boolean" label="32007"><level>0</level><default>true</default><control type="toggle"/></setting>
 <setting id="updates" type="boolean" label="32008"><level>0</level><default>true</default><control type="toggle"/></setting>
+<setting id="adult" type="boolean" label="32009" help="32010"><level>0</level><default>false</default><control type="toggle"/></setting>
 </group></category></section></settings>
