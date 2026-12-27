@@ -60,14 +60,20 @@ def work_out(api, history, pool=(), log=lambda text: None):
         log(str(e))
         extra, votes = [], {}
     try:
-        extra += to_taste(api, history, pool)
+        extra += from_catalog(api, history) or to_taste(api, history, pool)
     except api_mod.ApiError as e:
         log(str(e))
     return lists.recommend(history, extra + pool, votes)
 
 
+def from_catalog(api, history, count=150):
+    """The best of the whole catalog for this person, as AniList has them."""
+    worth = api.catalog.worth()
+    return api.details([m['id'] for m, _ in lists.recommend(history, worth, limit=count)], 2 * 86400) if worth else []
+
+
 def to_taste(api, history, pool, count=4):
-    """Well rated titles from the categories this person likes more than most do. A few small requests every other day."""
+    """While the catalog is not there yet. Well rated titles from the categories this person likes more than most do. A few small requests every other day."""
     fans, names = lists.liked(history, 20), [c for c, _, _ in smart.categories()]
     share = lambda media, c: sum(smart.in_category(m, c) for m in media) / float(len(media) or 1)
     weight = {c: share(fans, c) * math.log(2 + 1 / (share(pool, c) + .02)) for c in names}
@@ -79,8 +85,11 @@ def to_taste(api, history, pool, count=4):
 
 def for_mood(api, cats, length, log=lambda text: None):
     """Well rated titles to choose a surprise from."""
+    today = api.catalog.mood(cats, length, seed='%d %s %s' % (time.time() // 86400, cats, length))
     f, out = {'score': 72, 'type': ['MOVIE'] if length == 'movie' else None, 'length': length if length and length != 'movie' else None}, []
     try:
+        if today:
+            return api.details(today)
         for c in cats[:2] or [None]:
             out += api.browse(1, [c] if c else (), f, 'POPULARITY_DESC', ttl=86400)[0]
     except api_mod.ApiError as e:

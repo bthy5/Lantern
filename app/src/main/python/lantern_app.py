@@ -170,6 +170,8 @@ class App:
         folder = self.folder
         new = attempt('Dubs', self.dubs.refresh)
         attempt('Tidying', self.api.tidy)
+        if attempt('Catalog', self.api.catalog.refresh):
+            self.log('The catalog is here')
         if not self.index.media:
             attempt('Titles', self.load_index)
         attempt('Lists', self.seen)
@@ -501,7 +503,7 @@ class App:
             found = smart.re.search(r'\bs(?:eason)?\s*(\d{1,2})\b', ' '.join((artist, album, title)), smart.re.I)
             season = int(found.group(1)) if found else 0
             name = smart.re.sub(r'\s*[-|:,]?\s*\b(?:s\d+\s*)?(?:e|ep|episode)\.?\s*\d+.*$', '', show, flags=smart.re.I) if show else ''
-            hit = playing.who({'show': name, 'season': season or '', 'episode': number or '', 'title': episode, 'length': minutes}, media, self.pool)
+            hit = playing.who({'show': name, 'season': season or '', 'episode': number or '', 'title': episode, 'length': minutes}, media, self.pool, self.api.called)
             if hit:
                 return hit
         return None

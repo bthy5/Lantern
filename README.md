@@ -14,7 +14,7 @@ One place for everything anime: find what to watch next, keep a record of what y
 
 **Gets you watching quickly.** Continue watching plays the next episode. Watch opens the title in the add-on or streaming app that worked for that show last time, or lets you choose from everything you have installed. Back returns you to Lantern where you were.
 
-Title information and artwork come from AniList. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in an add-on you have installed.
+Title information and artwork come from AniList. Which titles there are comes from a catalog of over 20,000, kept on the device. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in an add-on you have installed.
 
 See [what has changed](CHANGELOG.md) in each version.
 
@@ -50,7 +50,7 @@ The app picks its look by itself: one for the remote on a TV, one for touch on a
 
 - **Watch** opens the title in the streaming app on the device, or its website. The service you pick is remembered for that show.
 - **Coming back** from a service, Lantern asks what you watched, and one press notes it.
-- **Notice episodes by itself**, in Settings, lets Lantern see the name and position of what other apps play. Android calls this notification access. Lantern reads no notifications, and what it sees stays on the device. It works only where a service shares the show and episode with Android; otherwise Lantern keeps asking. Many TVs have no screen for this permission. From a computer: `adb shell cmd notification allow_listener io.github.bthy5.lantern/io.github.bthy5.lantern.Watcher`
+- **Notice episodes by itself**, in Settings, lets Lantern see the name and position of what other apps play. Android calls this notification access. Lantern reads no notifications. When a name matches an anime, it looks up that title at AniList to be sure; anything else stays on the device. It works only where a service shares the show and episode with Android; otherwise Lantern keeps asking. Many TVs have no screen for this permission. From a computer: `adb shell cmd notification allow_listener io.github.bthy5.lantern/io.github.bthy5.lantern.Watcher`
 - **Kodi on the same device:** Watch also offers Kodi, which opens the title in your own add-ons through Lantern there, and both share the episodes you have seen. In Kodi, Settings > Services > Control > Allow remote control from applications on this system must be on, which is usual.
 - **Your lists** on other devices stay in step through AniList or MyAnimeList, once you have signed in on each.
 
@@ -62,7 +62,7 @@ Watch, on a title's page or when you hold OK on a title (where you can also add 
 
 Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Connect accounts, in Watched and For you, shows a QR code: scan it with a phone on the same Wi-Fi to fill in your account names there. The page runs only while the code is on screen. Settings > Watch history has the same names. Lantern reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList also connects by name once the owner has set up the [helper site](helper/README.md). Until then, and for private lists, the phone page takes the file from MyAnimeList's own Export page. MyAnimeList does not allow client IDs to be shared, so do not commit one here. Once the helper site has sign-in set up, the phone page also offers to sign in to AniList and MyAnimeList on their own pages. Then private lists work, and Mark as watched updates those accounts. Lantern never sees a password, keeps the access only on the device, and changes nothing else on those lists.
 
-For you chooses from popular titles, well rated ones in the categories you like most, and what fans of your favorites suggest. It ranks the ones you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% how often those fans suggest it.
+For you chooses from the whole catalog, what is popular now, and what fans of your favorites suggest. It ranks the ones you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% how often those fans suggest it.
 
 The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
 
@@ -128,6 +128,7 @@ Publishing the app needs one thing set up once: a repository secret called `SIGN
 
 - `tools/build_skin_addon.py` makes the skin from Estuary, for each Kodi generation. The zips in `repo/skin.lantern/` hold its full source.
 - `script.lantern/resources/lib/legal.py` holds the privacy policy. `tools/build_repo.py` writes `PRIVACY.md` from it. Raise its `VERSION` when what is shared changes, so Lantern asks again. `app/NOTICES.txt` has the licenses of what the app includes.
+- `data/titles-1.json.gz` is the catalog. `tools/build_catalog.py` makes it from anime-offline-database, which stopped being updated in July 2026. Newer titles come from AniList: 300 popular ones kept on the device, and its search.
 - `app/` is the Android app. Its screens are in `app/src/main/assets/web`, and it uses the add-on's own Python code from `script.lantern/resources/lib`.
 - `tools/app_dev.py --fake` shows the app's screens in a browser, and `node tools/test_app.js FOLDER` checks them as a TV and as a phone.
 - `tools/test_update.py` checks the updater. Run it from the main folder.
@@ -139,6 +140,8 @@ Lantern keeps your lists and history on your own device, with no ads and no trac
 ## Licenses and names
 
 The Lantern add-on is licensed under MIT. The skin keeps Estuary's licences: GPL-2.0 for the code and CC BY-SA 4.0 for the artwork.
+The catalog in [data](data) contains information from [anime-offline-database](https://github.com/manami-project/anime-offline-database), which is made available under the [Open Database License (ODbL)](data/LICENSE). The trimmed version here is under the same license.
+
 The Android app also includes other open-source software, listed with its licenses in [NOTICES.txt](app/NOTICES.txt) and in the app under Settings.
 
 Lantern is an independent, free project. It is not made, endorsed or approved by AniList, MyAnimeList, Kitsu, Kodi, Crunchyroll, HIDIVE or any other service it can open. Their names belong to them.

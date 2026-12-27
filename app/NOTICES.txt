@@ -1,6 +1,6 @@
 Lantern for Android includes the software below. These are its authors' own notices.
 
-Anime details and pictures come from AniList. Which titles are dubbed comes from the MAL-Dubs project (github.com/MAL-Dubs/MAL-Dubs), read by your device and not included here.
+Anime details and pictures come from AniList. The catalog of titles contains information from anime-offline-database (github.com/manami-project/anime-offline-database), which is made available under the Open Database License (ODbL): opendatacommons.org/licenses/odbl/1-0. The trimmed version Lantern uses is under the same license, at github.com/bthy5/Lantern/tree/main/data. Which titles are dubbed comes from the MAL-Dubs project (github.com/MAL-Dubs/MAL-Dubs), read by your device and not included here.
 Lantern is not made, endorsed or approved by AniList, MyAnimeList, Kitsu, Kodi, Crunchyroll, HIDIVE or any other service it can open. Their names belong to them.
 
 

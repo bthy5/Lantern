@@ -8,10 +8,12 @@ import time
 import urllib.error
 import urllib.request
 
+from . import catalog
 from . import smart
 
 URL = 'https://graphql.anilist.co'
-KEEP = 300          # best known titles kept on the device. AniList does not allow collecting its data in bulk, so keep this small
+KEEP = 300          # best known titles kept on the device. AniList does not allow collecting its data in bulk, so keep this small.
+                    # They are the newest and best known. The many come from catalog.py
 CARD = '''id idMal title{romaji english native} synonyms format status episodes duration seasonYear averageScore popularity
 genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage startDate{year month day}
 nextAiringEpisode{airingAt episode} tags{name rank isMediaSpoiler}'''
@@ -31,6 +33,7 @@ class Api:
         self.cache = os.path.join(folder, 'cache')
         os.makedirs(self.cache, exist_ok=True)
         self.lock = threading.Lock()
+        self.catalog = catalog.Catalog(folder)
 
     def _post(self, query, variables, token=''):
         body = json.dumps({'query': query, 'variables': variables}).encode()
@@ -115,11 +118,30 @@ class Api:
     def search(self, text):
         return self.page(search=text, sort=['SEARCH_MATCH'], ttl=86400)[0]
 
+    def details(self, ids, ttl=86400):
+        """These titles as AniList has them, in the same order. Adult ones are left out."""
+        got, ids = {}, list(dict.fromkeys(ids))
+        for n in range(0, len(ids), 50):
+            got.update((m['id'], m) for m in self.page(ttl=ttl, id_in=sorted(ids[n:n + 50]))[0])
+        return [got[i] for i in ids if i in got]
+
+    def called(self, name):
+        """Titles in the catalog that go by exactly this name, from smart.same_name."""
+        ids = self.catalog.called_(name)
+        try:
+            return self.details(ids, 2 * 86400) if 0 < len(ids) < 9 else []
+        except ApiError:
+            return []
+
     def look_up(self, parsed):
         """What AniList has for something typed in search. parsed: from smart.parse."""
         words = (parsed['like'] or parsed['title']) + (' season %d' % parsed['season'] if parsed['season'] else '')
         out = self.search(words) if words.strip() else []
-        if parsed['like']:
+        found = self.catalog.find(parsed)
+        if found:
+            have = {m['id'] for m in out}
+            out += self.details([i for i in found if i not in have])
+        elif parsed['like']:
             if out:         # what its fans suggest, and more of its most telling category
                 out += self.suggested_by_fans(out[:1])[0]
                 cats = sorted((c for c, _, _ in smart.categories() if smart.in_category(out[0], c)), key=lambda c: any(k == smart.G for k, _ in smart.CAT[c][2]))

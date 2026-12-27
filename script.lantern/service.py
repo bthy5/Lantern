@@ -85,6 +85,8 @@ def announce(folder, api, last, now):
 
 def upkeep(api, last):
     attempt('Dubs', lambda: dubs.Dubs(base()).refresh())
+    if attempt('Catalog', api.catalog.refresh):
+        log('The catalog is here')
     if api.index_stale():
         attempt('Titles', lambda: api.build_index(wait=xbmc.Monitor().waitForAbort))
     folder = mine()
@@ -138,7 +140,7 @@ class Ear(xbmc.Monitor):
 
 def main():
     api, mon = api_mod.Api(base()), Ear()
-    tracker, begun, last, busy = track.Tracker(mine, pool, told, log), time.time(), time.time(), None
+    tracker, begun, last, busy = track.Tracker(mine, pool, told, log, lambda name: api_mod.Api(base()).called(name)), time.time(), time.time(), None
     due = begun + 20
     api.tidy()
     while not mon.waitForAbort(LOOK):

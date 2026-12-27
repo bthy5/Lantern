@@ -25,6 +25,27 @@ real_page, calls_ = api.Api.page, []; api.Api.page = lambda s, **a: (calls_.appe
 os.remove(b.index_path); b.build_index(wait=lambda s: False)
 like_ = b.look_up(smart.parse('like death note')); assert len(like_) > 5 and like_[0]['title']['english'] == 'Death Note', [m['title']['english'] for m in like_]
 assert [m['title']['english'][:4] for m in b.look_up(smart.parse('funny isekai'))][-2:] == ['KONO', 'That']
+# the big catalog: finds which titles, AniList says the rest
+import shutil
+from resources.lib import catalog as CA, playing as PL, foryou as FY
+b2 = api.Api(OUT + '/cat'); assert not b2.catalog.find(smart.parse('mushishi')) and not b2.catalog.worth() and not b2.called(('mushishi', 1, False)); CA.URL = 'file://' + os.path.abspath('data/titles-1.json.gz')
+assert b2.catalog.refresh() and not b2.catalog.refresh(); C_ = b2.catalog; T_ = {r[0]: r[2] for r in C_.load()}; assert 20000 < len(T_) < 21000 and not C_.signs('Hentai')
+for q, w in (('mushishi', 'Mushishi'), ('atack on titen', 'Shingeki'), ('like death note', 'Death Note'), ('90s space', 'Cowboy Bebop'), ('sad romance movie', ('Koe', 'Kimi'))): f_ = C_.find(smart.parse(q)); assert T_[f_[0]].startswith(w) and len(f_) <= 40, (q, [T_[i] for i in f_[:4]])
+assert not C_.find(smart.parse('qqqqzz')) and not C_.find(smart.parse('')) and all(C_.signs(c) for c in smart.CAT if c != 'Hentai')
+asked_ = []; real_page = api.Api.page
+def page_(s, **a):
+    asked_.append(a); ids = a.get('id_in') or []
+    return [dict(C_.light(next(r for r in C_.load() if r[0] == i)), coverImage={}) for i in ids], False
+api.Api.page = page_
+hist_ = [(C_.light(r), LS_) for r in C_.load() if r[2] in ('Death Note', 'Zankyou no Terror', 'Monster') and r[9] > 8 for LS_ in [{'status': 'done', 'score': 90, 'progress': 1}]]; assert len(hist_) >= 2
+t = time.time(); got = FY.from_catalog(b2, hist_); assert len(got) == 150 and len(asked_) == 3 and not {m['id'] for m, _ in hist_} & {m['id'] for m in got}; print('picks from the catalog %.1f s' % (time.time() - t), [m['title']['romaji'] for m in got[:8]])
+asked_.clear(); one = FY.for_mood(b2, ('Comedy',), (1, 13)); assert len(one) == 50 and len(asked_) == 1 and all(m['episodes'] <= 13 and smart.in_category(m, 'Comedy') for m in one) and [m['id'] for m in one] == [m['id'] for m in FY.for_mood(b2, ('Comedy',), (1, 13))]
+assert all(m['format'] == 'MOVIE' for m in FY.for_mood(b2, (), 'movie'))
+play_ = lambda **i: (lambda h: h and (h[0]['title']['romaji'], h[1]))(PL.who(i, None, lambda: (), b2.called))
+assert play_(show='Mushishi', season='1', episode='3', length=24) == ('Mushishi', 3) and not play_(show='Mushishi', episode='3', length=55) and not play_(show='Mushishi', episode='90', length=24) and not play_(show='Mushishi', episode='3')
+asked_.clear(); assert not play_(show='Mushishi', title='A song', length=4) and not play_(show='Breaking Bad', episode='3', length=47) and not asked_       # nothing is asked about what is not an anime
+assert play_(title='Perfect Blue', length=81) == ('Perfect Blue', 1) and not play_(title='Perfect Blue', length=120)
+api.Api.page = real_page; open(C_.path, 'wb').write(b'broken'); C_.rows = None; assert C_.load() == [] and not os.path.exists(C_.path); CA.URL = 'file:///nowhere'
 # dubbed or not
 from resources.lib import dubs as DU
 DU.LIST = 'file://' + OUT + '/dubs.json'; json.dump({'dubbed': [m['idMal'] for m in H.M if m['id'] % 3] + list(range(90000, 91200)), 'incomplete': [5001]}, open(OUT + '/dubs.json', 'w'))
@@ -227,7 +248,7 @@ assert 'Agree and continue' in first_ and 'MyAnimeList and Kitsu: your name' in 
 assert send(pg.url, {'anilist': b'x'})[0] == 400 and not got_ and not pg.done.is_set() and 'Agree and continue' in ask(pg.url + '?signed=junk')[1]
 assert send(pg.url, {'agree': b'1'})[0] == 200 and 'name="anilist"' in ask(pg.url)[1] and not got_ and not os.path.exists(AGREED)
 two_ = phone.Page('127.0.0.1', {}, lambda *a: '', folder=H.DATA); assert send(two_.url, {'agree': b'1'})[0] == 200 and LE.agreed(H.DATA); two_.close()
-two_ = phone.Page('127.0.0.1', {}, lambda *a: '', folder=H.DATA); assert 'name="anilist"' in ask(two_.url)[1]; two_.close(); LE.VERSION = 2; assert not LE.agreed(H.DATA); LE.VERSION = 1
+two_ = phone.Page('127.0.0.1', {}, lambda *a: '', folder=H.DATA); assert 'name="anilist"' in ask(two_.url)[1]; two_.close(); LE.VERSION += 1; assert not LE.agreed(H.DATA); LE.VERSION -= 1
 assert open('PRIVACY.md', encoding='utf-8').read() == LE.markdown() and '<' not in LE.text()
 assert ask(root + '/')[0] == ask(root + '/wrong')[0] == send(root + '/wrong', {'anilist': b'x'})[0] == 404 and not got_
 code_, body = ask(pg.url); assert code_ == 200 and '<script>' not in body and 'go=export' in body and 'Remove the' not in body

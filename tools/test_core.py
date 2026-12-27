@@ -55,7 +55,7 @@ new['sha256'] = '0' * 64; assert 'one piece' in json.loads(L.call('update', '{"a
 for v in ('2.5.0', '2.4.9', '1.10.0'): new['version'] = v; assert do('update') is None
 L.urllib.request.urlopen = real_open
 # the texts behind Settings, and old lookups cleared away
-assert do('legal', what='privacy') == L.legal.text(); n_ = do('legal', what='notices'); assert all(x in n_ for x in ('Chaquo Ltd', 'Python Software Foundation', 'Apache License', 'Julian R Seward', 'Expat', 'Mozilla Public License'))
+assert do('legal', what='privacy') == L.legal.text() and 'opendatacommons' in do('legal', what='notices'); n_ = do('legal', what='notices'); assert all(x in n_ for x in ('Chaquo Ltd', 'Python Software Foundation', 'Apache License', 'Julian R Seward', 'Expat', 'Mozilla Public License'))
 old_ = os.path.join(A.api.cache, 'old.json'); open(old_, 'w').write('1'); os.utime(old_, (5e8, 5e8)); do('upkeep'); assert not os.path.exists(old_)
 # alerts: titles being followed, once, and not on the first look
 assert do('alerts') == []; A.d['alerted'] = time.time() - 7200; do('save', id=19) if not A.d['saved'].get('19') else 0

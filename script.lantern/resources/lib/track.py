@@ -37,8 +37,10 @@ def sent_off(now=None):
 class Tracker:
     """tick() looks at the player every couple of seconds."""
 
-    def __init__(self, folder, pool, told, log=lambda text: None):
-        """folder(): where the person's own files are. pool(): titles to recognise. told(media, episode, finished): after noting one."""
+    def __init__(self, folder, pool, told, log=lambda text: None, more=lambda name: ()):
+        """folder(): where the person's own files are. pool(): titles to recognise. told(media, episode, finished): after noting one.
+        more(name): what the catalog has by that name."""
+        self.more = more
         self.folder, self.pool, self.told, self.log = folder, pool, told, log
         self.file, self.labels, self.hit, self.noted, self.pos, self.total = '', None, None, False, 0, 0
         self.listing, self.where, self.sent = ('', '', '', 0, 0), ('', ''), {}
@@ -87,7 +89,7 @@ class Tracker:
         if media and sent.get('ep') and not info.get('show'):
             info['ep'] = sent['ep']         # Lantern started this episode itself
         try:
-            hit = who(info, media, self.pool)
+            hit = who(info, media, self.pool, self.more)
         except Exception as e:
             self.log('Not recognised: %s' % type(e).__name__)
             return None

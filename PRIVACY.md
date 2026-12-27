@@ -15,11 +15,11 @@ Lantern keeps what it knows about you on your own device. It has no ads, no trac
 
 ## What is sent, and to whom
 
-- AniList: the titles you search for and open, and those on your lists and in your history, to get their details and pictures. If you connect it, also your name or your access.
+- AniList: the titles you search for and open, those on your lists and in your history, and those Lantern recognizes while something plays, to get their details and pictures. If you connect it, also your name or your access.
 - MyAnimeList and Kitsu: your name or your access, only if you connect them.
 - The Lantern helper: if you connect MyAnimeList by name, that name, which it passes to MyAnimeList. If you sign in, it passes along the one-time code and access between your device and the service. It has no database and keeps no lists, codes or access.
 - What you watched and how you rated it: to AniList and MyAnimeList, only after you sign in, and only while Update my accounts is on. Adult titles are never sent.
-- GitHub: requests for new versions, for the address of the helper and for the list of dubbed titles. They say nothing about you or what you watch.
+- GitHub: requests for new versions, for the address of the helper, for the catalog of titles and for the list of dubbed ones. They say nothing about you or what you watch.
 - Voice search uses the speech service on your device, and trailers open in YouTube. Titles you watch open in the app, site or Kodi add-on you pick. Their own policies apply there.
 - As with any website, each of these can see your internet address. The helper runs on Vercel, which keeps short-lived technical records of requests. For MyAnimeList by name, those can include the name.
 

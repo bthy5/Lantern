@@ -9,6 +9,7 @@ adb shell settings put global hide_error_dialogs 1       # the pretend phone's o
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity
 wait_for "shown home"; sleep 12; shot phone-home
+for _ in $(seq 30); do adb logcat -d | grep -q "The catalog is here" && got=1 && break; sleep 2; done; [ -n "$got" ] || { echo "::error::the catalog did not arrive"; say; exit 1; }; echo "the catalog arrived"
 adb shell input tap 540 1800; sleep 8; shot phone-title
 adb shell input keyevent BACK; sleep 2
 adb shell am force-stop $P

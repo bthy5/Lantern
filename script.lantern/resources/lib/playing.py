@@ -32,13 +32,15 @@ def fits(m, ep, now=None):
     return 0 < ep <= (m.get('episodes') or progress.aired(m, now) + 1)
 
 
-def who(info, sent=None, pool=lambda: ()):
+def who(info, sent=None, pool=lambda: (), more=lambda name: ()):
     """(title, episode) for what is playing, or None. info: show, season, episode, title, label, ep, length in minutes.
-    sent: the title Lantern opened this add-on with. pool(): other titles it could be."""
+    sent: the title Lantern opened this add-on with. pool(): other titles it could be.
+    more(name): what the big catalog has by a name, asked last. It knows so many that the length must agree well too."""
     ep = whole(info.get('episode')) or number(info.get('title')) or whole(info.get('ep')) or number(info.get('label'))
     show, season = smart.plain(info.get('show')), whole(info.get('season'))
     said = smart.same_name(show or info.get('title') or '')
     about = lambda m: not info.get('length') or not m.get('duration') or .4 < info['length'] / float(m['duration']) < 2.5
+    close = lambda m: info.get('length') and m.get('duration') and .8 < info['length'] / float(m['duration']) < 1.25
     if show and said:
         key = said if said[1] > 1 else (said[0], season or 1, said[2])
         ep = ep or (1 if sent and sent.get('format') == 'MOVIE' else 0)
@@ -50,6 +52,8 @@ def who(info, sent=None, pool=lambda: ()):
             if key in mine or near() or later() or loose():
                 return (sent, ep) if ep and fits(sent, ep) and about(sent) else None
         found = {m['id']: m for m in pool() if key in named(m)}
+        if not found and (ep or (info.get('length') or 0) > 40):
+            found = {m['id']: m for m in more(key) if key in named(m) and close(m)}
         hit = list(found.values())[0] if len(found) == 1 else None
         if hit and not ep and hit.get('format') == 'MOVIE':
             ep = 1
@@ -60,6 +64,8 @@ def who(info, sent=None, pool=lambda: ()):
         return (sent, ep) if ep and fits(sent, ep) else None
     if said and not ep:         # a film, by its name alone
         found = {m['id']: m for m in pool() if m.get('format') == 'MOVIE' and said in named(m)}
+        if not found and (info.get('length') or 0) > 40:
+            found = {m['id']: m for m in more(said) if m.get('format') == 'MOVIE' and said in named(m) and .95 < info['length'] / float(m.get('duration') or 1) < 1.05}
         if len(found) == 1 and info.get('length') and about(list(found.values())[0]):
             return list(found.values())[0], 1
     return None

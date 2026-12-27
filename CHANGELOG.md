@@ -1,5 +1,12 @@
 # Changes
 
+## 2.6.0
+
+- A catalog of over 20,000 titles on the device, from the open anime-offline-database. For you and Surprise me choose from all of it.
+- Search finds more by nickname, by other names, with typos, and by kind, such as "like K-On" or "90s space".
+- Episodes of lesser known titles are recognized too when you play them.
+- The 300 popular titles from AniList stay, for what is new. Pictures and details still come from AniList, only for the titles being shown.
+
 ## 2.5.1
 
 - A privacy policy, in Settings and on GitHub. The connect page asks you to agree to it before anything is connected.
