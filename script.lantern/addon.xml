@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="script.lantern" name="Lantern" version="2.0.0" provider-name="Lantern">
+<addon id="script.lantern" name="Lantern" version="2.1.0" provider-name="Lantern">
   <requires><import addon="xbmc.python" version="3.0.1"/></requires>
   <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
   <extension point="xbmc.service" library="service.py"/>
@@ -8,7 +8,8 @@
     <description lang="en_GB">A remote-friendly anime browser: categories you can mix, seven views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>2.0.0: A new look, one panel for every filter, four more views, and settings inside Lantern.
+    <news>2.1.0: Back from an add-on returns to Lantern, right where you were.
+2.0.0: A new look, one panel for every filter, four more views, and settings inside Lantern.
 1.9.2: Watch opens the exact title when an add-on's search finds it.
 1.9.1: For you opens at once with your saved picks, and adds new ones after them. A shorter menu: press left on it for Settings, where the view is too.
 1.9.0: Sign in to AniList and MyAnimeList from your phone, and Mark as watched updates them.

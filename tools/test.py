@@ -90,7 +90,7 @@ def results(menus, start, results_at, names=T_, year=2013, playing=False):
         m = H.re.match(r'Container\.ListItemAbsolute\((\d+)\)\.IsFolder', c); return bool(m) and menus[st['at']][int(m[1]) - 1][2]
     def run(c): H.CMDS.append(c); st['at'] = c.split('"')[1]
     old = H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin; H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin = info, cond, run
-    real_open = A.open_title; A.open_title = lambda *a: real_open(*a, wait=1)
+    real_open = A.open_title; A.open_title = lambda *a, **k: real_open(*a, wait=1, trip=k.get('trip'))
     try: A.type_title({'id': 'p', 'type': A.PLUGIN}, T_[0], True, names=names, year=year)
     finally: H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin = old; A.open_title = real_open
     return list(H.CMDS)
@@ -99,6 +99,29 @@ assert results({Q + 'r': [('Attack on Titan Season 2', Q + 's2', True), aot], Q 
 assert results({Q + 'r': [('Attack on Titan Season 2', Q + 's2', True)]}, Q, Q + 'r') == [] and results({Q + 'r': [aot[:2] + (False,)]}, Q, Q + 'r') == []      # not there; or would play
 assert results({Q + 'r': [aot]}, Q, Q + 'r', playing=True) == [] and results({Q: [aot]}, Q, Q) == []          # playing already; nothing new on screen
 assert results({Q + 'h': [('New search', Q + 'n', True), ('Attack on Titan', Q + 'q', True)], Q + 'q': [aot], Q + 'aot': []}, Q, Q + 'h') == ['Container.Update("plugin://p/q")', 'Container.Update("plugin://p/aot")']      # through past searches
+# noticing when a visit to an add-on is over
+def visit(scenes, trip, first=20):
+    """scenes: (window, folder, what else is up) shown one after another, each for a few looks. The last one stays."""
+    n = [0]; at = lambda: scenes[min(n[0] // 24, len(scenes) - 1)]
+    def win(): n[0] += 1; return at()[0]
+    def info(k): n[0] += 1; return at()[1] if k == 'Container.FolderPath' else 'Search' if 'GetLabel(311)' in k else ''
+    def cond(c): n[0] += 1; up = at()[2]; return {'Player.HasVideo': up == 'video', 'System.HasActiveModalDialog': up in ('modal', 'keyboard'), 'Window.IsActive(virtualkeyboard)': up == 'keyboard'}.get(c, False)
+    old = H.x.getInfoLabel, H.x.getCondVisibility, H.g.getCurrentWindowId, H.Win.getProperty; H.CMDS.clear()
+    H.x.getInfoLabel, H.x.getCondVisibility, H.g.getCurrentWindowId = info, cond, win
+    H.Win.getProperty = lambda s_, k: 'x' if k == 'lantern.open' and at()[2] == 'other' else ''
+    try: return trip.wait(first)
+    finally: H.x.getInfoLabel, H.x.getCondVisibility, H.g.getCurrentWindowId, H.Win.getProperty = old
+HOME, S_, R_, T1, E1 = (10000, '', ''), (10025, 'plugin://p/search', ''), (10025, 'plugin://p/results', ''), (10025, 'plugin://p/title', ''), (10025, 'plugin://p/title/e', '')
+def on_title(several=False): t = A.Trip((10000, '')); t.passing(S_[1]); t.passing('' if several else R_[1]); t.land(R_[1] if several else T1[1]); t.heading = 'Search'; return t
+assert visit([S_, HOME], A.Trip((10000, ''))) is True and not H.CMDS                                  # backed all the way out
+assert visit([R_, T1, E1, (12005, '', 'video'), E1, T1, R_], on_title()) is True and H.CMDS[-1] == 'ActivateWindow(Home)'       # watched, then Back past the title
+seen_r = on_title(True); assert visit([R_, T1, R_, T1, R_, S_], seen_r) is True and visit([R_, T1, R_, (10004, '', '')], on_title(True)) is False       # several results: Back shows them first
+assert visit([T1, T1[:2] + ('keyboard',)], on_title()) is True and 'Dialog.Close(virtualkeyboard,true)' in H.CMDS               # New search asking again
+assert visit([T1, (13001, '', ''), T1, (10025, 'videodb://movies/', '')], on_title()) is False           # the add-on's own window is fine; going on to the library is not a return
+assert visit([T1, (10004, '', '')], on_title()) is False and visit([T1, T1[:2] + ('other',)], on_title()) is False       # Kodi's settings; Lantern opened by hand
+assert visit([(10025, 'addons://sources/video/', ''), S_, (10025, 'addons://sources/video/', '')], A.Trip((10025, 'addons://sources/video/'))) is True       # opened from the add-on list
+assert visit([HOME], A.Trip((10000, '')), first=.3) is True        # the add-on never opened
+assert visit([HOME, (12005, '', 'video'), HOME], A.Trip((10000, ''), 'videodb://')) is True        # a trailer
 # holding OK on a title
 MENU_ = type('A', (), {'getId': lambda s: 117})()
 def hold(section, cid, *choices):
@@ -106,7 +129,7 @@ def hold(section, cid, *choices):
     if section: click(9000, R[section])
     w.setFocusId(cid); H.DIALOG[:] = list(choices); w.onAction(MENU_); time.sleep(.2)
 hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Filter and sort', 'Change view'], H.SHOWN
-cid_ = ui.VIEW_ID[w.view]; hold('season', cid_, 0, 0); assert 'crunchyroll' in w.command and H.SHOWN[0] == 'Crunchyroll' and w.closed, (w.command, H.SHOWN)
+cid_ = ui.VIEW_ID[w.view]; hold('season', cid_, 0, 0); assert 'crunchyroll' in H.CMDS[-1] and H.SHOWN[0] == 'Crunchyroll' and w.command is None and not getattr(w, 'closed', False), (w.command, H.SHOWN)       # an app opens over Lantern
 hold('season', cid_, 0, 1); H.MENU[:] = []; w.command(); assert H.SENT[-1][0] == ui.title_of(w.items[0])
 hold('season', cid_, 0, -1); assert w.command is None
 keep_ = dict(w.store.d['saved']); w.store.d['saved'].clear()
@@ -136,7 +159,7 @@ def sheet_(d):
 def real(shot_, press_, fn): ui.panels.Sheet.shot, ui.panels.Sheet.press_ = shot_, press_; ui.panels.choose = real_choose; H.Win.script = sheet_; fn(); H.Win.script = None; ui.panels.choose = H.choose
 click(9000, R['season']); w.setFocusId(ui.VIEW_ID[w.view]); w.getControl(ui.VIEW_ID[w.view]).pos = 0
 real('40-hold', 1, lambda: w.onAction(MENU_)); assert w.store.d['saved']; w.store.toggle(w.entry(w.items[0])[0])
-real('41-watch', 0, lambda: w.watch_now(H.M[4])); assert w.command; w.alive, w.command = True, None
+real('41-watch', 0, lambda: w.watch_now(H.M[4])); assert 'StartAndroid' in H.CMDS[-1]; w.alive, w.command = True, None
 real('42-view', 3, lambda: w.choose_view(True)); assert H.SET['view'] == '4'; H.SET['view'] = '0'
 real('43-settings', 5, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
 real('44-rate', 0, lambda: ui.rate(H.M[4], w.store)); assert w.store.d['watched']['5']['score'] == 95; w.store.mark(H.M[4], None)
@@ -155,7 +178,7 @@ LINKS = [{'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INF
               {'site': 'Twitter', 'url': 'https://x.example/', 'type': 'SOCIAL', 'language': None, 'isDisabled': False}]
 def site(*choices):
     def go(d): d.media = dict(d.media, externalLinks=LINKS); H.DIALOG[:] = list(choices); press(d, 'where')
-    H.Win.script = go; H.CMDS.clear(); w.command = None; w.alive = True; w.store.d.pop('last_addon', None); w.launch(H.M[1]); return w.command
+    H.Win.script = go; H.CMDS.clear(); w.command = None; w.alive = True; w.store.d.pop('last_addon', None); w.launch(H.M[1]); assert w.command is None; return next((c for c in H.CMDS if 'StartAndroid' in c), None)
 assert site(0, 0) == 'StartAndroidActivity("","android.intent.action.VIEW","","https://title.example/")'
 assert site(0, 1) is None and H.CMDS == [('ok', 'Official site', 'https://title.example/')]
 site(-1); assert [x for x in H.SHOWN if 'fficial' in x or 'Twitter' in x] == ['Official site (Japanese)'], H.SHOWN
@@ -390,7 +413,7 @@ def tw(d):
     d.getControl(210).pos = 1; d.onClick(210); time.sleep(.3); assert len(d.row) == 5
     H.DIALOG[:] = [0]; press(d, 'where')
 H.Win.script = tw
-w.launch(H.M[1]); assert 'StartAndroidActivity' in w.command; print(w.command)
+w.launch(H.M[1]); assert 'StartAndroidActivity' in H.CMDS[-1]; print(H.CMDS[-1])
 # any installed add-on
 assert H.SHOWN == ['Crunchyroll', 'Alpha', 'Vid script', 'Zed', 'Other add-ons'], H.SHOWN
 def pick(*choices):
@@ -454,4 +477,21 @@ w.index = smart.Index(); w.load_index(); assert not w.index.search('adult title'
 click(9000, R['home']); assert not any(smart.is_adult(w.entry(m)[0]) for m in w.items)
 def down(*a): raise api.ApiError("Can't reach AniList.")
 api.Api._post = down; w.api.cache = H.tempfile.mkdtemp(); click(9000, R['home']); assert 'reach' in w.getProperty('message')
+# the whole way round: Lantern, an add-on, and back to the same page and title
+api.Api._post = H.fake_post; ui.panels.choose = H.choose; H.SET['updates'] = 'false'; H.MENU[:] = []; seen_w = []
+real_where, A.where = A.where, lambda: (10000, ''); real_wait = A.Trip.wait; backs = [True, True, False]; A.Trip.wait = lambda s_, first=20: backs.pop(0)
+def tour(x_):
+    if isinstance(x_, ui.TitleWindow):
+        seen_w.append(('title', x_.media['id']))
+        if len(seen_w) == 2: H.DIALOG[:] = [1]; press(x_, 'where'); assert x_.command
+        return
+    if not isinstance(x_, ui.MainWindow): return
+    seen_w.append(('main', x_.section, x_.getProperty('title'), [c for c in x_.chips], x_.getControl(ui.VIEW_ID[x_.view]).pos if x_.section != 'search' else x_.getControl(71).pos, len(x_.items)))
+    if len(seen_w) == 1:       # Isekai, top rated, third title, its page, then Watch
+        x_.go('categories', ['Isekai']); time.sleep(.4); x_.choice.pick('sort', 'SCORE_DESC'); x_.filtered(); time.sleep(.4); x_.getControl(50).pos = 2; x_.onClick(50); assert x_.command
+    elif x_.section == 'categories':
+        assert x_.foc == 50 and x_.sort == 'SCORE_DESC'; x_.go('search'); x_.set_query('death note'); time.sleep(1.4); x_.getControl(71).pos = 0; x_.setFocusId(71); H.DIALOG[:] = [0, 0]; x_.onAction(MENU_); assert x_.command
+    else: assert x_.getProperty('query') == 'death note' and x_.results and x_.foc == 71; x_.setFocusId(71); H.DIALOG[:] = [0, 0]; x_.onAction(MENU_)
+H.Win.script = tour; ui.Store().d.pop('last_addon', None); ui.run(); H.Win.script = None; A.where, A.Trip.wait = real_where, real_wait
+print(seen_w); assert [s_[0] for s_ in seen_w] == ['main', 'title', 'title', 'main', 'main'] and seen_w[1][1] == seen_w[2][1] and seen_w[3][1:3] == ('categories', 'Isekai') and seen_w[3][4:] == (2, 5) and seen_w[4][1] == 'search' and seen_w[4][4] == 0 and not backs
 print('all UI checks passed')

@@ -3,7 +3,8 @@
 Add-ons share no common search address, so nothing here is specific to one of them. Lantern opens the
 add-on at the Search entry of its own menu, waits for the keyboard and types the title. Where Search
 leads to another menu with New search in it, Lantern goes through that as well. If exactly one result is
-the title itself, Lantern opens it. If the menu has no Search entry, the add-on opens at its start and the title is typed once a keyboard comes up.
+the title itself, Lantern opens it. Trip then waits for the person to come back out, so that Lantern can
+show itself again where they left it. If the menu has no Search entry, the add-on opens at its start and the title is typed once a keyboard comes up.
 """
 import json
 import re
@@ -136,15 +137,103 @@ def exact_match(rows, names, year=0):
     return hits[0] if len(hits) == 1 else None
 
 
+LISTINGS = (10025, 10502, 10001)        # Kodi's Videos, Music and Programs windows
+
+
+def where():
+    """(window, folder) on screen now. The folder counts only in windows that list things."""
+    win = xbmcgui.getCurrentWindowId()
+    return win, xbmc.getInfoLabel('Container.FolderPath') if win in LISTINGS else ''
+
+
+def keyboard_up():
+    return xbmc.getCondVisibility('Window.IsActive(virtualkeyboard)')
+
+
+class Trip:
+    """A visit to an add-on, the library or a trailer, and noticing when it is over.
+
+    That is when the person is back on the screen Lantern was opened from, or on Kodi's home screen. It is also
+    when they press Back on the page Lantern brought them to: what lies behind it is only the search that led there."""
+
+    def __init__(self, origin, expect='plugin://'):
+        self.origin, self.expect, self.away, self.asked, self.still = origin, expect, False, False, 0
+        self.trail, self.landed, self.arrived, self.heading = set(), '', False, ''
+
+    def over(self):
+        now = where()
+        if xbmc.getCondVisibility('Player.HasVideo') or not (now[0] == 10000 or now == self.origin):
+            self.away, self.still = True, 0
+            return False
+        if xbmc.getCondVisibility('System.HasActiveModalDialog'):
+            self.asked, self.still = True, 0
+            return False
+        self.still += 1
+        # only a dialog so far (a keyboard, a busy sign): the add-on may still be on its way
+        return self.still >= 3 if self.away else self.asked and self.still >= 40
+
+    def passing(self, folder):
+        """A menu on the way to the title."""
+        if folder:
+            self.trail.add(folder)
+
+    def land(self, folder):
+        self.trail.discard(folder)
+        self.landed, self.arrived = folder, False
+
+    def went_back(self):
+        if not self.landed or xbmc.getCondVisibility('Player.HasVideo'):
+            return False
+        win, folder = where()
+        if win not in LISTINGS or not folder:
+            return False
+        if keyboard_up():       # going back to a New search asks for the words again
+            return self.arrived and bool(self.heading) and plain(xbmc.getInfoLabel('Control.GetLabel(311)')) == self.heading
+        if folder not in self.trail:
+            self.arrived = True
+        return self.arrived and folder in self.trail
+
+    def astray(self):
+        """The person went on to something else in Kodi, so Lantern should not interrupt."""
+        win, folder = where()
+        if win >= 13000 or win in (12005, 12006) or (win, folder) == self.origin or xbmc.getCondVisibility('Player.HasVideo') \
+                or xbmc.getCondVisibility('System.HasActiveModalDialog'):
+            return False        # an add-on's own window, or something playing
+        return bool(folder) and not folder.startswith(self.expect) if win in LISTINGS else True
+
+    def wait(self, first=20):
+        """True when it is time to show Lantern again."""
+        mon, start, lost = xbmc.Monitor(), time.time(), 0
+        while not mon.waitForAbort(.2):
+            if xbmcgui.Window(10000).getProperty('lantern.open'):
+                return False        # opened by hand meanwhile
+            if self.over() or not self.away and time.time() - start > first:
+                return True
+            if self.went_back():
+                if keyboard_up():
+                    xbmc.executebuiltin('Dialog.Close(virtualkeyboard,true)')
+                    mon.waitForAbort(.4)
+                settle()
+                xbmc.executebuiltin('ActivateWindow(Home)')
+                mon.waitForAbort(.3)
+                return True
+            lost = lost + 1 if self.away and self.astray() else 0
+            if lost > 15:
+                return False
+        return False
+
+
 def looks():
     return tuple(xbmc.getInfoLabel(k) for k in ('Container.FolderPath', 'Container.NumItems', 'Container.ListItemAbsolute(1).Label'))
 
 
-def open_title(addon, names, year, before, wait=45):
+def open_title(addon, names, year, before, wait=45, trip=None):
     """Waits for the results and opens the title if it is plainly there. Otherwise the results stay on screen."""
     mon, end, shown, still, hops = xbmc.Monitor(), time.time() + wait, None, 0, 0
     while time.time() < end:
         if mon.waitForAbort(.2) or xbmcgui.Window(10000).getProperty('lantern.open') or xbmc.getCondVisibility('Player.HasVideo'):
+            return False
+        if trip and trip.over():
             return False
         now = looks()
         if xbmc.getInfoLabel('Container.PluginName') != addon['id'] or now == before or \
@@ -157,11 +246,17 @@ def open_title(addon, names, year, before, wait=45):
             continue
         rows = on_screen()
         hit = exact_match(rows, names, year)
+        if trip:
+            trip.land(now[0])
         if not hit or not xbmc.getCondVisibility('Container.ListItemAbsolute(%d).IsFolder' % hit['at']):
             return False        # not there, more than one, or something that would start playing by itself
         xbmc.executebuiltin('Container.Update(%s)' % quoted(hit['file']))
+        opened = not hops and any(NEW.search(plain(r['label'])) for r in rows)
+        if trip and (opened or len(rows) == 1):     # with more results, Back shows those first, in case it was another one
+            trip.passing(now[0])
+            trip.land(hit['file'])
         # a list of past searches: that opened the search, so its results come next
-        if hops or not any(NEW.search(plain(r['label'])) for r in rows):
+        if not opened:
             return True
         hops, before = hops + 1, now
     return False
@@ -181,14 +276,14 @@ def go_deeper(at_search, movie, been):
     return True
 
 
-def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(), names=(), year=0):
+def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(), names=(), year=0, trip=None):
     """Types the title into the next search keyboard, as long as the user stays in the add-on."""
     mon, start, seen = xbmc.Monitor(), time.time(), False
     been, steps, shown, still = set(been), 0, None, 0
     while time.time() - start < (later if seen else first):
-        if mon.waitForAbort(.2) or xbmcgui.Window(10000).getProperty('lantern.open'):
+        if mon.waitForAbort(.2) or xbmcgui.Window(10000).getProperty('lantern.open') or trip and trip.over():
             return False
-        if xbmc.getCondVisibility('Window.IsActive(virtualkeyboard)'):
+        if keyboard_up():
             if mon.waitForAbort(.3):
                 return False
             heading = plain(xbmc.getInfoLabel('Control.GetLabel(311)'))
@@ -197,9 +292,12 @@ def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(
                 continue        # a sign-in box, not a search
             # Press OK only when this is surely a search. Otherwise the user confirms the text.
             before = looks()
+            if trip:
+                trip.passing(before[0] if where()[0] in LISTINGS and before[0].startswith('plugin://%s' % addon['id']) else '')
+                trip.heading = heading
             rpc('Input.SendText', text=title, done=at_search or search)
             if names and addon.get('type') == PLUGIN:
-                open_title(addon, names, year, before)
+                open_title(addon, names, year, before, trip=trip)
             return True
         if xbmc.getInfoLabel('Container.PluginName') == addon['id']:
             seen = True
@@ -208,6 +306,8 @@ def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(
             busy = xbmc.getCondVisibility('Container.IsUpdating') or xbmc.getCondVisibility('System.HasActiveModalDialog')
             still = still + 1 if now == shown and not busy else 0
             shown = now
+            if trip and at_search:
+                trip.passing(now[0])
             if still == 2 and steps < 3 and go_deeper(at_search, movie, been):
                 steps, at_search = steps + 1, True
         elif seen:
@@ -223,11 +323,11 @@ def settle():
             return
 
 
-def send(addon, title, movie=False, names=(), year=0):
+def send(addon, title, movie=False, names=(), year=0, trip=None):
     settle()
     if addon['type'] == SCRIPT:
         xbmc.executebuiltin('RunAddon(%s)' % addon['id'])
-        return type_title(addon, title, False)
+        return type_title(addon, title, False, trip=trip)
     files = menu(addon)
     if files is None:
         return False
@@ -245,4 +345,6 @@ def send(addon, title, movie=False, names=(), year=0):
                 if mon.waitForAbort(.2):
                     return False
             xbmc.executebuiltin('RunPlugin(%s)' % quoted(entry['file']))
-    return type_title(addon, title, bool(entry), movie=movie, been=[entry['file']] if entry else [], names=names, year=year)
+    if trip and entry:
+        trip.passing(entry['file'])
+    return type_title(addon, title, bool(entry), movie=movie, been=[entry['file']] if entry else [], names=names, year=year, trip=trip)

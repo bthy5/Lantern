@@ -195,7 +195,7 @@ def find_in_library(m):
 
 def watch(media, store):
     """Streaming services for this title, then every video add-on installed in Kodi.
-    Returns what to run once Lantern has closed, or None."""
+    Apps open over Lantern, which stays as it is. For an add-on, returns what to run once Lantern has closed."""
     every = [l for l in media.get('externalLinks') or [] if l.get('url') and not l.get('isDisabled')]
     links = [l for l in every if l.get('type') == 'STREAMING']
     official = [l for l in every if l.get('type') != 'STREAMING' and (l.get('site') or '').lower() == 'official site']
@@ -221,7 +221,7 @@ def watch(media, store):
         store.d['last_addon'] = x['id']
         store.save()
         title, movie = title_of(media), media.get('format') == 'MOVIE'
-        return lambda: addons.send(x, title, movie, [title] + smart.names(media), smart.year_of(media))
+        return lambda trip=None: addons.send(x, title, movie, [title] + smart.names(media), smart.year_of(media), trip)
     url = x['url']
     if kind == 'official':      # needs a web browser, which many TVs do not have
         i = ask(media, 'Official site', [row('Open in a web browser', 'globe', 'Needs a browser on this device'), row('Show the address', 'text', 'To open on your phone')])
@@ -233,7 +233,8 @@ def watch(media, store):
     if urllib.parse.urlparse(url).scheme not in ('http', 'https') or any(ch in url for ch in '",()\\'):
         return None
     if xbmc.getCondVisibility('System.Platform.Android'):
-        return 'StartAndroidActivity("","android.intent.action.VIEW","","%s")' % url
+        xbmc.executebuiltin('StartAndroidActivity("","android.intent.action.VIEW","","%s")' % url)
+        return None
     xbmcgui.Dialog().ok(x['site'], url)
     return None
 
@@ -253,7 +254,7 @@ def pick(media, heading, rows):
 
 
 class TitleWindow(xbmcgui.WindowXMLDialog):
-    api = store = media = None
+    api = store = media = source = None      # source: the title a command came from
     command = None      # Kodi command, or a function, to run once every Lantern window is closed
 
     def onInit(self):
@@ -354,7 +355,7 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         elif cid == 211:
             i = self.getControl(211).getSelectedPosition()
             if 0 <= i < len(self.row) and self.row[i]['id'] != self.media['id']:
-                self.command = open_title(self.api, self.store, self.row[i])
+                self.command, self.source = open_title(self.api, self.store, self.row[i])
                 if self.command:
                     self.finish()
                 else:
@@ -402,9 +403,9 @@ def open_title(api, store, media):
     w = TitleWindow('lantern-title.xml', PATH, 'Default', '1080i')
     w.api, w.store, w.media = api, store, media
     w.doModal()
-    cmd = w.command
+    cmd, source = w.command, w.source or w.media
     del w
-    return cmd
+    return cmd, source
 
 
 class ConnectWindow(xbmcgui.WindowXMLDialog):
@@ -565,7 +566,7 @@ def category_art(media):
 
 
 class MainWindow(xbmcgui.WindowXML):
-    command = None
+    command = title = resume = left = None      # title: the title page to come back to. left: this page, to resume later
 
     def onInit(self):
         if getattr(self, 'ready', False):
@@ -583,8 +584,46 @@ class MainWindow(xbmcgui.WindowXML):
         self.getControl(78).addItems([plain('Voice search', 'mic')])
         self.getControl(9001).addItems([plain('Settings', 'gear')])
         self.setProperty('voice', '1' if voice.available() else '')
+        if self.resume:
+            return self.come_back(self.resume)
         background(self.load_index)
         self.go('home')
+
+    KEEP = ('section', 'group', 'day', 'when', 'items', 'next_page', 'more', 'choice', 'schoice', 'schedule', 'query', 'all_results', 'index', 'art', 'title')
+
+    def leave(self):
+        """Everything needed to show this page again after a visit to an add-on."""
+        cid = 71 if self.section == 'search' else VIEW_ID[self.view]
+        return dict({k: getattr(self, k) for k in self.KEEP}, pos=max(0, self.getControl(cid).getSelectedPosition()))
+
+    def come_back(self, was):
+        for k in self.KEEP:
+            setattr(self, k, was[k])
+        self.done = {str(m['id']) for m, e in self.history.all(self.store.d['watched']) if e['status'] == lists.DONE}
+        self.fill_rail()
+        self.getControl(9000).selectItem([k for k, _, _ in RAIL].index(self.section))
+        if self.section == 'search':
+            self.setProperty('title', 'Search')
+            self.setProperty('view', 'search')
+            self.setProperty('query', self.query)
+            self.setProperty('understood', smart.understood(smart.parse(self.query)) if self.query else '')
+            self.fill_chips()
+            self.fill_suggestions()
+            self.show_results()
+            self.getControl(71).selectItem(was['pos'])
+            self.focus(71 if self.results else 70)
+        else:
+            self.setProperty('chips', '1')
+            self.show_title()
+            self.setProperty('view', self.view)
+            self.fill_chips()
+            self.render(select=was['pos'])
+            self.focus(VIEW_ID[self.view] if self.items else 73)
+        if not self.index.media:
+            background(self.load_index)
+        media, self.title = self.title, None
+        if media:
+            self.launch(media)
 
     def load_index(self):
         self.index.add(self.api.load_index())
@@ -1203,9 +1242,9 @@ class MainWindow(xbmcgui.WindowXML):
     def launch(self, media):
         state = lambda: json.dumps([sorted(self.store.d['saved']), self.store.d['watched']])
         before, cid = state(), self.getFocusId()
-        cmd = open_title(self.api, self.store, media)
+        cmd, source = open_title(self.api, self.store, media)
         if cmd:
-            self.command = cmd
+            self.command, self.title = cmd, source
             self.quit()
         elif before != state() and (cid in VIEW_ID.values() or cid == 71):
             self.after_mark(cid, self.getControl(cid).getSelectedPosition())
@@ -1262,6 +1301,8 @@ class MainWindow(xbmcgui.WindowXML):
             self.near_end()
 
     def quit(self):
+        if self.command:
+            self.left = self.leave()        # now, while the window still has its lists
         self.alive = False
         self.token += 1
         self.close()
@@ -1280,14 +1321,24 @@ def run():
     if fresh:
         home.clearProperty('lantern.open')
         return xbmc.executebuiltin('RunScript(script.lantern)')
-    w = MainWindow('lantern-main.xml', PATH, 'Default', '1080i')
-    try:
-        w.doModal()
-        cmd = w.command
-    finally:
-        home.clearProperty('lantern.open')
-        del w
-    if callable(cmd):
-        cmd()
-    elif cmd:
-        xbmc.executebuiltin(cmd)
+    origin, was = addons.where(), None
+    while True:
+        w = MainWindow('lantern-main.xml', PATH, 'Default', '1080i')
+        w.resume = was
+        try:
+            w.doModal()
+            cmd, was = w.command, w.left
+        finally:
+            home.clearProperty('lantern.open')
+            del w
+        if not cmd:
+            return
+        # Lantern steps aside. When the person comes back out, it shows itself again as it was
+        trip = addons.Trip(origin, 'plugin://' if callable(cmd) else 'videodb://')
+        if callable(cmd):
+            cmd(trip)
+        else:
+            xbmc.executebuiltin(cmd)
+        if not trip.wait():
+            return
+        home.setProperty('lantern.open', '1')

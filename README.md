@@ -33,6 +33,8 @@ For you ranks titles you have not seen: 50% how well the genres and themes fit w
 
 The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
 
+Pressing Back in the add-on returns to Lantern, on the same page and title. Streaming apps open over Lantern, so it is still there when they close.
+
 ## Filters
 
 Filter opens one panel with everything in it: sorting, categories, type, airing, length, year, rating, and hiding what you have already watched. The page behind it follows along while you choose. Filters in use show as buttons under the heading, and pressing one takes it off. Holding OK on a title opens the panel too, so there is no need to scroll back up. Hiding watched titles is remembered; the other filters start fresh on each page.

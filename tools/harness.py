@@ -86,6 +86,7 @@ x.getIPAddress = lambda: '192.168.1.23'
 x.Keyboard = lambda *a: None
 x.executeJSONRPC, x.Monitor, x.getInfoLabel = jsonrpc, Mon, lambda k: INFO.get(k, '')
 g = types.ModuleType('xbmcgui'); g.NOTIFICATION_INFO = 'info'
+g.getCurrentWindowId = lambda: 10000
 g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window, g.DialogProgress = LI, Win, Win, Dlg, Win, Prog
 a = types.ModuleType('xbmcaddon'); a.Addon = Add
 v = types.ModuleType('xbmcvfs'); v.translatePath = lambda p: p
