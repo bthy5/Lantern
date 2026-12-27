@@ -1,13 +1,15 @@
-import harness as H, sys, io, time, types
+import harness as H, re, sys, io, time, types
 from resources.lib import ui, update
 x, g = sys.modules['xbmc'], sys.modules['xbmcgui']
-S = {'v': '1.1.0', 'installs': True, 'repo': True, 'feed': open('repo/addons.xml').read(), 'cancel': False}
+FEED = open('repo/addons.xml').read()
+NOW, NEXT = re.search(r'id="script.lantern"[^>]*version="([\d.]+)"', FEED).group(1), '99.0.0'
+S = {'v': NOW, 'installs': True, 'repo': True, 'feed': FEED, 'cancel': False}
 notes, opened = [], []
 x.getInfoLabel = lambda k: S['v']
 x.getCondVisibility = lambda c: S['repo']
 def builtin(c):
     H.CMDS.append(c)
-    if c == 'UpdateAddonRepos' and S['installs']: S['v'] = '1.2.0'
+    if c == 'UpdateAddonRepos' and S['installs']: S['v'] = NEXT
 x.executebuiltin = builtin
 class Mon:
     def waitForAbort(s, t): time.sleep(.01); return False
@@ -28,13 +30,13 @@ update.urllib.request.urlopen = fake
 class St:
     def __init__(s): s.d = {}
     def save(s): pass
-assert update.latest() == '1.1.0'
+assert update.latest() == NOW
 assert not update.run(St()) and not H.CMDS                      # already current
-S['feed'] = S['feed'].replace('version="1.1.0" provider', 'version="1.2.0" provider')
-assert update.latest() == '1.2.0'
+S['feed'] = S['feed'].replace('version="%s" provider' % NOW, 'version="%s" provider' % NEXT)
+assert update.latest() == NEXT
 assert update.run(St()) and H.CMDS == ['UpdateAddonRepos']        # updates
 assert not update.run(St())                                       # and is then current
-S.update(v='1.1.0', installs=False); st = St()
+S.update(v=NOW, installs=False); st = St()
 assert not update.run(st, wait=.3) and notes                      # Kodi refused: open anyway
 n = len(H.CMDS); assert not update.run(st, wait=.3) and len(H.CMDS) == n   # and no nagging
 S['repo'] = False; assert not update.run(St()) and H.CMDS[-1][0] == 'ok'

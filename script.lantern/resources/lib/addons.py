@@ -1,8 +1,8 @@
 """Sends a title to any installed add-on.
 
 Add-ons share no common search address, so nothing here is specific to one of them. Lantern opens the
-add-on at the Search entry of its own menu, waits for the keyboard and types the title. If the menu has
-no Search entry, the add-on opens at its start and the title is typed once a keyboard comes up.
+add-on at the Search entry of its own menu, waits for the keyboard and types the title. Where Search
+leads to another menu with New search in it, Lantern goes through that as well. If the menu has no Search entry, the add-on opens at its start and the title is typed once a keyboard comes up.
 """
 import json
 import re
@@ -17,6 +17,8 @@ PLUGIN, SCRIPT = 'xbmc.python.pluginsource', 'xbmc.python.script'
 WINDOW = {'video': 'Videos', 'audio': 'Music', 'executable': 'Programs'}
 SEARCH = re.compile(r'\b(search|find|suche|suchen|buscar|b\u00fasqueda|recherche|rechercher|cerca|ricerca|zoeken|pesquisar|pesquisa|'
                     r's\u00f6k|szukaj)\b|\u691c\u7d22|\u641c\u7d22|\u043f\u043e\u0438\u0441\u043a', re.I)
+NEW = re.compile(r'\bnew\s+([\w-]+\s+)?search\b|\bsearch\s*[-(:]?\s*new\b|\bneue suche\b|\bnueva b\u00fasqueda\b|\bnouvelle recherche\b|'
+                 r'\bnuova ricerca\b|\bnova (pesquisa|busca)\b', re.I)
 NOT_SEARCH = re.compile(r'\b(history|recent|clear|delete|remove|settings?|actors?|people|person|cast|studio|genre|user)\b', re.I)
 PRIVATE = re.compile(r'\b(password|passcode|pin|user ?name|user|e-?mail|log ?in|sign ?in|token|api|key|code|url|address)\b', re.I)
 
@@ -43,14 +45,18 @@ def installed(contents=('video',)):
     return sorted(out.values(), key=lambda a: a['name'].lower())
 
 
-def search_entry(files, movie=False):
-    """The best Search entry in an add-on's menu, or None."""
+def search_entry(files, movie=False, inside=False):
+    """The best Search entry in an add-on's menu, or None. Inside a search menu only the label counts,
+    because past searches there have search addresses too."""
     best = (0, None)
     for f in files:
         label, url = plain(f.get('label')), f.get('file') or ''
         if not url.startswith('plugin://') or NOT_SEARCH.search(label):
             continue
-        score = 4 if SEARCH.search(label) else 2 if 'search' in url.lower() else 0
+        new = bool(NEW.search(label))
+        if inside and not new and re.search(r':\s*\S|["\']', label):
+            continue        # a past search, such as "Search: naruto"
+        score = 8 if new else 4 if SEARCH.search(label) else 2 if 'search' in url.lower() and not inside else 0
         if score:
             score += 2 if 'anime' in label.lower() else 0
             is_movie, is_show = re.search(r'\b(movies?|films?)\b', label, re.I), re.search(r'\b(tv|shows?|series)\b', label, re.I)
@@ -87,9 +93,34 @@ def menu(addon, wait=20):
     return got[0] if got else []
 
 
-def type_title(addon, title, at_search, first=30, later=120):
+def on_screen(limit=60):
+    """The entries of the menu Kodi is showing. Reading them does not run the add-on again."""
+    try:
+        count = min(limit, int(xbmc.getInfoLabel('Container.NumAllItems') or xbmc.getInfoLabel('Container.NumItems') or 0) + 1)
+    except ValueError:
+        return []
+    at = 'Container.ListItemAbsolute(%d).'
+    return [{'label': xbmc.getInfoLabel((at + 'Label') % i), 'file': xbmc.getInfoLabel((at + 'FolderPath') % i), 'at': i} for i in range(count)]
+
+
+def go_deeper(at_search, movie, been):
+    """Opens New search if the menu on screen has it. Returns True if it opened something."""
+    rows = [f for f in on_screen() if f['file'] not in been]
+    if not at_search:       # the user is finding the way: only step in for a plain New search
+        rows = [f for f in rows if NEW.search(plain(f['label']))]
+    entry = search_entry(rows, movie, inside=True)
+    if not entry:
+        return False
+    been.add(entry['file'])
+    folder = xbmc.getCondVisibility('Container.ListItemAbsolute(%d).IsFolder' % entry['at'])
+    xbmc.executebuiltin(('Container.Update(%s)' if folder else 'RunPlugin(%s)') % quoted(entry['file']))
+    return True
+
+
+def type_title(addon, title, at_search, first=30, later=120, movie=False, been=()):
     """Types the title into the next search keyboard, as long as the user stays in the add-on."""
     mon, start, seen = xbmc.Monitor(), time.time(), False
+    been, steps, shown, still = set(been), 0, None, 0
     while time.time() - start < (later if seen else first):
         if mon.waitForAbort(.2) or xbmcgui.Window(10000).getProperty('lantern.open'):
             return False
@@ -105,6 +136,13 @@ def type_title(addon, title, at_search, first=30, later=120):
             return True
         if xbmc.getInfoLabel('Container.PluginName') == addon['id']:
             seen = True
+            # Wait until the menu has stopped changing, then look for New search in it.
+            now = (xbmc.getInfoLabel('Container.FolderPath'), xbmc.getInfoLabel('Container.NumItems'))
+            busy = xbmc.getCondVisibility('Container.IsUpdating') or xbmc.getCondVisibility('System.HasActiveModalDialog')
+            still = still + 1 if now == shown and not busy else 0
+            shown = now
+            if still == 2 and steps < 3 and go_deeper(at_search, movie, been):
+                steps, at_search = steps + 1, True
         elif seen:
             return False        # left the add-on
     return False
@@ -140,4 +178,4 @@ def send(addon, title, movie=False):
                 if mon.waitForAbort(.2):
                     return False
             xbmc.executebuiltin('RunPlugin(%s)' % quoted(entry['file']))
-    return type_title(addon, title, bool(entry))
+    return type_title(addon, title, bool(entry), movie=movie, been=[entry['file']] if entry else [])
