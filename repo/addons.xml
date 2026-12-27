@@ -9,7 +9,7 @@
     <description lang="en_GB">Finds your next anime from what you watch and like, keeps your watch history from AniList, MyAnimeList, Kitsu and Kodi in one place, and takes you straight to the next episode in your own add-ons and streaming apps. Categories you can mix, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. The catalog contains information from anime-offline-database, made available under the ODbL. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>2.6.1: In the app, titles get much more room: the whole screen is used, the bar at the bottom is slimmer, and a phone or tablet on its side has a layout of its own.
+    <news>2.6.1: In the app, titles get much more room: the whole screen is used, the bar at the bottom is slimmer, and a phone or tablet on its side has a layout of its own. Signing in to AniList or MyAnimeList also sends what you marked before.
 2.6.0: Over 20,000 titles to choose from. For you, Surprise me and search now reach all of them, and lesser known shows are recognized when you play them.
 2.5.1: A privacy policy, which you agree to before connecting an account. Lantern keeps fewer titles on the device and looks up more when you search or ask for picks.
 2.5.0: Lantern is also an app for Android TV, Google TV and phones. On the same device it shares the episodes you have seen with Lantern in Kodi, and can open titles in your Kodi add-ons.

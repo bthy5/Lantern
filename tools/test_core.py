@@ -57,6 +57,20 @@ L.urllib.request.urlopen = real_open
 # the texts behind Settings, and old lookups cleared away
 assert do('legal', what='privacy') == L.legal.text() and 'opendatacommons' in do('legal', what='notices'); n_ = do('legal', what='notices'); assert all(x in n_ for x in ('Chaquo Ltd', 'Python Software Foundation', 'Apache License', 'Julian R Seward', 'Expat', 'Mozilla Public License'))
 old_ = os.path.join(A.api.cache, 'old.json'); open(old_, 'w').write('1'); os.utime(old_, (5e8, 5e8)); do('upkeep'); assert not os.path.exists(old_)
+# marks made before signing in are sent after it, forward only; connected by name alone, Lantern says so
+AC = L.accounts; A.put('mal', 'me'); assert 'Saved in Lantern only' in do('rate', id=10, score=90) and 'MyAnimeList' in do('rate', id=11, score=0); do('rate', id=12, score=70); A.put('mal', '')
+log_ = []; have_ = {5011: {'status': 'completed'}, 5010: {'status': 'watching', 'num_episodes_watched': 2}}; real_call = AC.call
+def pretend(url, data=None, token='', method=None, form=False):
+    log_.append((url, data, method))
+    if url.endswith('/api/token'): return {'service': 'mal', 'access': 'T', 'refresh': 'R', 'expires': 9999}
+    if '@me' in url: return {'name': 'me'}
+    if 'fields=my_list_status' in url: return {'my_list_status': have_.get(int(url.split('/anime/')[1].split('?')[0]))}
+    return {}
+AC.call = pretend; si = L.SignIn(A, 'https://h.example', ['mal']); assert si.finish('mal.' + 'a' * 60) == ('MyAnimeList', 'me')
+end = time.time() + 20
+while time.time() < end and any(w.get('late') for w in AC.Accounts(A.folder).d['waiting']): time.sleep(.2)
+put = {int(u.split('/anime/')[1].split('/')[0]): d for u, d, m in log_ if m == 'PATCH'}; assert put[5009]['status'] == 'completed' and put[5009]['score'] == 9 and put[5010]['status'] == 'completed' and 5011 not in put, put
+assert not AC.Accounts(A.folder).d['waiting'] and 'Saved to MyAnimeList' in do('rate', id=13, score=80); si.sign_out('mal'); AC.call = real_call; [do('rate', id=i, score=None) for i in (10, 11, 12, 13)]
 # alerts: titles being followed, once, and not on the first look
 assert do('alerts') == []; A.d['alerted'] = time.time() - 7200; do('save', id=19) if not A.d['saved'].get('19') else 0
 A.api.calendar = lambda a, b: [{'airingAt': time.time() - 60, 'episode': 8, 'media': K.M[18]}, {'airingAt': time.time() - 60, 'episode': 8, 'media': K.M[20]}, {'airingAt': time.time() + 60, 'episode': 9, 'media': K.M[18]}]

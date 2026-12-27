@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 from . import api as api_mod
+from . import smart
 
 LABEL = {'anilist': 'AniList', 'mal': 'MyAnimeList'}
 MAL = 'https://api.myanimelist.net/v2/'
@@ -161,14 +162,44 @@ class Accounts:
                     self.d['waiting'].append({'service': service, 'id': int(mid), 'done': bool(done), 'score': 0, 'seen': int(seen), 'careful': True})
             self.save()
 
-    def flush(self):
-        """Sends what is waiting. Returns (services updated, problems). What could not be sent waits for next time."""
+    def catch_up(self, service, watched, eps):
+        """Queues what was watched before signing in. Lists only move forward, and titles already finished there stay as they are.
+        watched: {id: {media, score}} marked in Lantern. eps: {id: {media, seen}} episodes seen."""
+        with self.lock:
+            self.load()
+            have = {(w['service'], w['id']) for w in self.d['waiting']}
+            for i, x in list(watched.items()) + [(i, r) for i, r in eps.items() if i not in watched and r.get('seen')]:
+                m = x.get('media') or {}
+                mid = m.get('id') if service == 'anilist' else m.get('idMal')
+                if not mid or (service, mid) in have or smart.is_adult(m):
+                    continue
+                airing, all_ = m.get('status') not in ('FINISHED', None), m.get('episodes') or (1 if m.get('format') == 'MOVIE' else 0)
+                seen = x['seen'] if i not in watched else max(0, ((m.get('nextAiringEpisode') or {}).get('episode') or 1) - 1) if airing else all_
+                self.d['waiting'].append({'service': service, 'id': int(mid), 'done': not airing and (i in watched or bool(all_) and seen >= all_), 'score': int(x.get('score') or 0) if i in watched else 0,
+                                          'seen': int(seen), 'careful': True, 'late': True})
+            self.save()
+
+    def send_late(self, pause=2):
+        """Sends those a few at a time, for a thread of its own."""
+        while True:
+            self.load()
+            before = sum(1 for w in self.d['waiting'] if w.get('late'))
+            if not before:
+                return
+            self.flush()
+            if sum(1 for w in self.d['waiting'] if w.get('late')) >= before:
+                return      # not getting through: they go along with the next round
+            time.sleep(pause)
+
+    def flush(self, late=10):
+        """Sends what is waiting, and at most this many of what was watched before signing in. Returns (services updated, problems). What could not be sent waits for next time."""
         with self.lock:
             self.load()
             sent, problems, left = [], [], []
             for w in self.d['waiting']:
                 s = w['service']
-                if s in problems:
+                late -= bool(w.get('late'))
+                if s in problems or w.get('late') and late < 0:
                     left.append(w)
                     continue
                 try:
@@ -208,8 +239,11 @@ class Accounts:
             have = got['data']['Media'].get('mediaListEntry') or {}
         else:
             have = call(MAL + 'anime/%d?fields=my_list_status' % w['id'], token=token).get('my_list_status') or {}
-        return have.get('status') in ('COMPLETED', 'REPEATING', 'completed') or bool(have.get('is_rewatching')) or \
-            (have.get('progress') or have.get('num_episodes_watched') or 0) >= w['seen']
+        if have.get('status') in ('COMPLETED', 'REPEATING', 'completed') or have.get('is_rewatching'):
+            return True
+        if w.get('late') and w['done']:
+            return False
+        return (have.get('progress') or have.get('num_episodes_watched') or 0) >= w['seen']
 
     @staticmethod
     def send(w, token):

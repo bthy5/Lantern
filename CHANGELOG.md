@@ -4,6 +4,8 @@
 
 - The app uses the whole screen on phones and tablets, without the clock and battery. Swipe down to see them.
 - On its side, everything above the titles is on one line, which slides away while you scroll down. Title pages show the cover next to the details, and menus open at the side.
+- Signing in to AniList or MyAnimeList also sends what you marked or watched in Lantern before. Lists only move forward.
+- Marking a title as watched says so when it is saved in Lantern only, because an account is connected by name and not signed in.
 - The bar at the bottom is smaller and reaches the edge of the screen. The room left twice for Android's own bars is gone.
 
 ## 2.6.0

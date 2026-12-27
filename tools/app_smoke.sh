@@ -1,7 +1,7 @@
 #!/bin/bash
 # On the pretend phone: installs the app, opens it as a phone and as a TV, and fails if it crashes or shows no titles.
 P=io.github.bthy5.lantern; mkdir -p shots
-say() { adb logcat -d -s Lantern python.stdout python.stderr AndroidRuntime:E > shots/log.txt; adb logcat -d | tail -4000 > shots/full.txt; }
+say() { adb logcat -d -s Lantern python.stdout python.stderr AndroidRuntime:E > shots/log.txt; adb logcat -d | tail -4000 > shots/full.txt; adb logcat -d -b events,system | grep -iE "lantern|wm_|launcher" | tail -300 > shots/events.txt; }
 adb install -r lantern.apk || exit 1
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 wait_for() { for _ in $(seq 60); do adb logcat -d -s Lantern | grep -q "$1" && return 0; sleep 2; done; echo "::error::never saw: $1"; say; grep -E "FATAL|Error|Exception" shots/log.txt | head -5 | while read -r l; do echo "::error::$l"; done; shot failed; exit 1; }
@@ -16,7 +16,7 @@ adb shell settings put system user_rotation 0; sleep 4
 adb shell input tap 540 1800; sleep 8; shot phone-title
 adb shell input keyevent BACK; sleep 2
 adb shell am force-stop $P
-adb shell wm size 1920x1080; adb shell wm density 320; adb logcat -c
+adb shell wm size 1920x1080; adb shell wm density 320; sleep 15; adb logcat -c        # the launcher draws itself again first
 adb shell am start -W -n $P/.MainActivity --es look tv
 wait_for "shown home"; sleep 10; shot tv-home
 for k in RIGHT RIGHT CENTER; do adb shell input keyevent DPAD_$k; sleep 1; done; sleep 8; shot tv-title; say

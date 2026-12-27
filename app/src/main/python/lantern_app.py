@@ -397,7 +397,7 @@ class App:
             self.d['watched'][str(id)] = {'media': lists.trim(m), 'score': score, 'at': time.time()}
         self.save()
         self.know()
-        return self.report(lambda acc: acc.report(m, score), m) if score is not None else ''
+        return (self.report(lambda acc: acc.report(m, score), m) or self.only_here(m)) if score is not None else ''
 
     def do_seen(self, id, n, played=False):
         """How far the person is. played: they watched it just now, rather than correcting a number."""
@@ -417,6 +417,13 @@ class App:
     def do_hide(self, id):
         self.progress.hide(self.media(id))
         return True
+
+    def only_here(self, m):
+        """What to say when an account is connected by name, which only allows reading it."""
+        named = [accounts.LABEL[s] for s in ('anilist', 'mal') if self.get(s).strip()]
+        if not named or smart.is_adult(m) or accounts.Accounts(self.folder).names():
+            return ''
+        return 'Saved in Lantern only. To update %s too, sign in under Accounts.' % ' and '.join(named)
 
     def report(self, fn, m):
         """Queues something for the signed-in accounts and sends it. Returns what to say."""
@@ -674,6 +681,9 @@ class SignIn:
             self.app.log('Sign-in did not finish: ' + type(e).__name__)
             raise ValueError('Signing in did not finish. Please try again.')
         self.app.put(service, name)
+        if self.app.get('report') != 'false':
+            self.acc.catch_up(service, self.app.d['watched'], self.app.progress.d['eps'])
+            background(self.acc.send_late)
         return accounts.LABEL[service], name
 
     def sign_out(self, service):

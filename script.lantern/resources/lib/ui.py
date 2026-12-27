@@ -678,6 +678,13 @@ class PhoneSignIn:
             log('Sign-in did not finish: ' + type(e).__name__)
             raise ValueError('Signing in did not finish. Please try again.')
         ADDON.setSetting(service, name)
+        if ADDON.getSetting('report') != 'false':
+            try:
+                watched = api_mod.read_json(os.path.join(DATA, 'store.json')).get('watched', {})
+            except (OSError, ValueError):
+                watched = {}
+            self.acc.catch_up(service, watched, progress.Progress(DATA).d['eps'])
+            background(self.acc.send_late)
         return accounts.LABEL[service], name
 
     def sign_out(self, service):
@@ -691,6 +698,9 @@ def report(media, score):
         return
     acc = accounts.Accounts(DATA, lists.helper_address(BASE))
     if not acc.names():
+        named = [accounts.LABEL[s] for s in ('anilist', 'mal') if ADDON.getSetting(s).strip()]
+        if named:       # by name only: that allows reading
+            xbmcgui.Dialog().notification('Saved to Lantern only', 'To update %s, sign in: Watched > Connect accounts' % ' and '.join(named), xbmcgui.NOTIFICATION_INFO, 6000, False)
         return
     acc.report(media, score)
     tell_sent(acc, *acc.flush())

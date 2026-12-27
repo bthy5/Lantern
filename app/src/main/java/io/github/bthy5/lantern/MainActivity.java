@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
     private boolean tv, ready;
     private volatile boolean typing;
     private String later;
-    private int wanted, low;       // low: how far Android's gesture line reaches up, in the screens' own pixels
+    private int wanted, low, cut;       // how far Android's gesture line reaches up and a camera reaches down, in the screens' own pixels
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
@@ -54,13 +54,15 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
-                // only a camera, the keyboard and Android's three buttons take room. The gesture line lies over the screens
+                // only a camera at the side, the keyboard and Android's three buttons take room. The rest lies over the screens, which know where
                 Insets i = in.getInsets(WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 Insets tap = in.getInsets(WindowInsets.Type.tappableElement()), nav = in.getInsets(WindowInsets.Type.navigationBars());
                 boolean buttons = tap.bottom > 0 && nav.bottom > 0, open = in.isVisible(WindowInsets.Type.ime());
-                v.setPadding(Math.max(i.left, nav.left), i.top, Math.max(i.right, nav.right), Math.max(i.bottom, buttons ? nav.bottom : 0));
+                float d = getResources().getDisplayMetrics().density;
+                cut = Math.round(i.top / d);
+                v.setPadding(Math.max(i.left, nav.left), 0, Math.max(i.right, nav.right), Math.max(i.bottom, buttons ? nav.bottom : 0));
                 v.setBackgroundColor(buttons ? DEEP : BACKGROUND);
-                low = buttons || open ? 0 : Math.round(nav.bottom / getResources().getDisplayMetrics().density);
+                low = buttons || open ? 0 : Math.round(nav.bottom / d);
                 fit();
                 return WindowInsets.CONSUMED;       // or the screens would leave the same room again
             }
@@ -116,7 +118,7 @@ public class MainActivity extends Activity {
         if (has) whole();
     }
 
-    private void fit() { js("document.documentElement.style.setProperty('--low','" + low + "px')"); }
+    private void fit() { js("var s=document.documentElement.style;s.setProperty('--low','" + low + "px');s.setProperty('--cut','" + cut + "px')"); }
 
     private void js(String code) {
         runOnUiThread(() -> { if (web != null && ready) web.evaluateJavascript(code, null); });
