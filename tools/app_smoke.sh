@@ -4,7 +4,7 @@ P=io.github.bthy5.lantern; mkdir -p shots
 say() { adb logcat -d -s Lantern python.stdout python.stderr AndroidRuntime:E > shots/log.txt; adb logcat -d | tail -4000 > shots/full.txt; adb logcat -d -b events,system | grep -iE "lantern|wm_|launcher" | tail -300 > shots/events.txt; }
 adb install -r lantern.apk || exit 1
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
-wait_for() { for _ in $(seq 60); do adb logcat -d -s Lantern | grep -q "$1" && return 0; sleep 2; done; echo "::error::never saw: $1"; say; grep -E "FATAL|Error|Exception" shots/log.txt | head -5 | while read -r l; do echo "::error::$l"; done; shot failed; exit 1; }
+wait_for() { for _ in $(seq 60); do adb logcat -d -s Lantern | grep -q "$1" && return 0; sleep 2; done; echo "::error::never saw: $1"; say; tail -25 shots/log.txt | cut -c1-300; grep -E "FATAL|Error|Exception" shots/log.txt | head -5 | while read -r l; do echo "::error::$l"; done; shot failed; exit 1; }
 adb shell settings put global hide_error_dialogs 1       # the pretend phone's own apps can freeze
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity
