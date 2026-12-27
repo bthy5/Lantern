@@ -17,6 +17,7 @@ from . import choice
 from . import dubs
 from . import foryou
 from . import home
+from . import legal
 from . import lists
 from . import panels
 from . import people
@@ -740,7 +741,7 @@ def connect():
         for k, v in names.items():
             ADDON.setSetting(k, v)
         return note
-    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE), bool(helper), PhoneSignIn(helper, services) if services else None)
+    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE), bool(helper), PhoneSignIn(helper, services) if services else None, DATA)
     code = os.path.join(DATA, 'connect-%s.png' % page.token)      # a new name each time, because Kodi keeps old pictures
     try:
         os.makedirs(DATA, exist_ok=True)
@@ -883,6 +884,7 @@ class MainWindow(xbmcgui.WindowXML):
             self.setProperty('busy', '')
         suits = lambda m: DUBS.suits(m, self.choice.d['voice'])
         rows, pool, had = [x for x in foryou.Saved(DATA, ADDON.getSetting).rows if suits(x[0])], [m for m in self.index.media.values() if suits(m)], []
+        pool += [m for m in foryou.for_mood(self.api, foryou.MOODS[i][2], foryou.TIMES[j][2], log) if suits(m)]
         while self.alive:
             m = foryou.surprise(rows, pool, self.entries, foryou.MOODS[i][2], foryou.TIMES[j][2], had)
             if not m:
@@ -1040,6 +1042,7 @@ class MainWindow(xbmcgui.WindowXML):
                    ('alerts', row('New episode alerts', 'bell', 'When a title in My list airs', state('alerts'))),
                    ('adult', row('Adults-only category', 'lock', 'For viewers 18 and over', state('adult'))),
                    ('updates', row('Check for updates', 'refresh', 'Each time Lantern opens', state('updates'))),
+                   ('privacy', row('Privacy policy', 'text', 'What stays here, and what is sent')),
                    ('more', row('More settings', 'gear', 'Type account names by hand'))]
             keys[:] = [k for k, _ in out]
             return [r for _, r in out]
@@ -1057,6 +1060,8 @@ class MainWindow(xbmcgui.WindowXML):
             elif k == 'accounts':
                 if connect():
                     before['titles'] = None     # the lists changed: show the page again
+            elif k == 'privacy':
+                xbmcgui.Dialog().textviewer('Privacy policy', legal.text())
             elif k == 'more':
                 ADDON.openSettings()
             else:
@@ -1680,12 +1685,7 @@ class MainWindow(xbmcgui.WindowXML):
         self.setProperty('busy', '1')
         msg, extra = 'No match. Try fewer words, or describe the story.', []
         try:
-            text = parsed['like'] or parsed['title']
-            if parsed['season']:
-                text += ' season %d' % parsed['season']
-            extra = self.api.search(text)
-            if parsed['cats'] and not parsed['like']:
-                extra += self.api.browse(1, parsed['cats'], {'year': parsed['years'], 'type': [parsed['format']] if parsed['format'] else None}, 'POPULARITY_DESC')[0]
+            extra = self.api.look_up(parsed)
         except api_mod.ApiError as e:
             msg = str(e)
         if token != self.token or not self.alive:

@@ -6,6 +6,9 @@ the skin zips already in repo/ stay as they are. Kodi picks the skin version tha
 import glob, hashlib, os, re, shutil, sys, zipfile
 SKIN = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else None
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.dont_write_bytecode = True; sys.path.insert(0, 'script.lantern/resources')
+from lib import legal
+open('PRIVACY.md', 'w', encoding='utf-8').write(legal.markdown())
 feed = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n'
 skins = sorted(glob.glob(SKIN + '/*/skin.lantern')) if SKIN else []
 if skins:

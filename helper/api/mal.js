@@ -1,14 +1,14 @@
 // Looks up one person's public MyAnimeList anime list for Lantern.
 // The client ID stays in this site's private settings (MAL_CLIENT_ID) and is never sent to anyone but MyAnimeList.
-// Nothing is stored or logged here.
+// Nothing is stored, cached or logged here.
 const BASE = 'https://api.myanimelist.net/v2/';
 
 module.exports = async (req, res) => {
   const id = (process.env.MAL_CLIENT_ID || '').trim();
-  const reply = (code, body, cache) => {
+  const reply = (code, body) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', cache || 'no-store');
+    res.setHeader('Cache-Control', 'no-store');
     res.statusCode = code;
     res.end(JSON.stringify(body));
   };
@@ -35,6 +35,5 @@ module.exports = async (req, res) => {
   } catch (e) {
     return reply(502, { error: 'MyAnimeList did not answer' });
   }
-  // the same list asked for again within 10 minutes comes from Vercel's cache, to go easy on MyAnimeList
-  return reply(200, { entries }, 'public, max-age=0, s-maxage=600');
+  return reply(200, { entries });      // never cached: MyAnimeList does not allow keeping people's lists on a server
 };

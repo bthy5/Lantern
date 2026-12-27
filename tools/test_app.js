@@ -52,6 +52,11 @@ const NATIVE = `window.__opened=[];window.LanternNative={call(i,m,a){fetch('/cal
   await p.evaluate(() => { lantern.go('home'); }); await p.waitForTimeout(700); await p.evaluate(() => { lantern.act('surprise'); }); await p.waitForTimeout(300); await shot(p, 'tv-12-mood'); await press(p, 'ok'); await p.waitForTimeout(300); await press(p, 'ok'); await p.waitForTimeout(900); const first = await text(p, '.title h2'); await press(p, 'right'); assert.match((await at(p)).text, /Another one/); await press(p, 'ok'); await p.waitForTimeout(900); assert.notEqual(await text(p, '.title h2'), first); await press(p, 'back');
   await p.evaluate(() => { lantern.go('watched'); }); await p.waitForTimeout(700); await p.evaluate(() => { lantern.act('year'); }); await p.waitForTimeout(600); await shot(p, 'tv-13-year'); assert.match(await text(p, '.bigs'), /episodes/); await press(p, 'back');
   await p.evaluate(() => { lantern.connect(); }); await p.waitForSelector('.scan'); await shot(p, 'tv-14-connect'); await press(p, 'back'); await p.waitForTimeout(500);
+  // the long texts scroll with the remote
+  for (const [name, n, says] of [['Privacy policy', 2, /What stays|WHAT STAYS/], ['Open-source licenses', 1, /Chaquo/]]) {
+    await p.evaluate(() => { lantern.act('settings'); }); await p.waitForSelector('.menu'); const all = await p.$$eval('.item', x => x.map(e => e.innerText)); const i = all.findIndex(t => t.startsWith(name)); assert.ok(i > 0, all.join());
+    await p.evaluate(i => { lantern.light(document.querySelectorAll('.menu .item')[i]); }, i); await press(p, 'ok'); await p.waitForSelector('.read'); assert.match(await text(p, '.read'), says); await press(p, 'down', 'down'); await p.waitForTimeout(700); assert.ok(await p.$eval('.read', e => e.scrollTop) > 100, 'scrolls'); await shot(p, 'tv-15-' + n); await press(p, 'back'); await p.waitForTimeout(400); assert.equal(await p.$('.read'), null);
+  }
   await p.close(); s1.kill();
   }
   if (only !== 'tv') {

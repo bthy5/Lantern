@@ -1,6 +1,6 @@
 # Lantern helper
 
-A tiny site that lets Lantern read a public MyAnimeList list from just a name. It holds one MyAnimeList client ID in private settings, so the people using Lantern never need their own. It stores nothing.
+A tiny site that lets Lantern read a public MyAnimeList list from just a name. It holds one MyAnimeList client ID in private settings, so the people using Lantern never need their own. It stores nothing, and its answers are marked so that Vercel keeps no copy either.
 
 Only the owner of Lantern sets this up, once.
 

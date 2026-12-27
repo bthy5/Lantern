@@ -62,7 +62,7 @@ Watch, on a title's page or when you hold OK on a title (where you can also add 
 
 Mark as watched, on a title's page, keeps a history in Lantern and asks how you liked it. Connect accounts, in Watched and For you, shows a QR code: scan it with a phone on the same Wi-Fi to fill in your account names there. The page runs only while the code is on screen. Settings > Watch history has the same names. Lantern reads your public AniList, MyAnimeList and Kitsu lists by name. MyAnimeList also connects by name once the owner has set up the [helper site](helper/README.md). Until then, and for private lists, the phone page takes the file from MyAnimeList's own Export page. MyAnimeList does not allow client IDs to be shared, so do not commit one here. Once the helper site has sign-in set up, the phone page also offers to sign in to AniList and MyAnimeList on their own pages. Then private lists work, and Mark as watched updates those accounts. Lantern never sees a password, keeps the access only on the device, and changes nothing else on those lists.
 
-For you ranks titles you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% what fans of your favorites suggest.
+For you chooses from popular titles, well rated ones in the categories you like most, and what fans of your favorites suggest. It ranks the ones you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% how often those fans suggest it.
 
 The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
 
@@ -127,8 +127,18 @@ Publishing the app needs one thing set up once: a repository secret called `SIGN
 - `tools/test.py OUTPUT_FOLDER` runs the checks against a simulated Kodi and draws each screen. It needs Pillow and the Inter font.
 
 - `tools/build_skin_addon.py` makes the skin from Estuary, for each Kodi generation. The zips in `repo/skin.lantern/` hold its full source.
+- `script.lantern/resources/lib/legal.py` holds the privacy policy. `tools/build_repo.py` writes `PRIVACY.md` from it. Raise its `VERSION` when what is shared changes, so Lantern asks again. `app/NOTICES.txt` has the licenses of what the app includes.
 - `app/` is the Android app. Its screens are in `app/src/main/assets/web`, and it uses the add-on's own Python code from `script.lantern/resources/lib`.
 - `tools/app_dev.py --fake` shows the app's screens in a browser, and `node tools/test_app.js FOLDER` checks them as a TV and as a phone.
 - `tools/test_update.py` checks the updater. Run it from the main folder.
 
+## Privacy
+
+Lantern keeps your lists and history on your own device, with no ads and no tracking. The [privacy policy](PRIVACY.md) says what is sent, and to whom. It is also in Settings, and the connect page asks you to agree to it first.
+
+## Licenses and names
+
 The Lantern add-on is licensed under MIT. The skin keeps Estuary's licences: GPL-2.0 for the code and CC BY-SA 4.0 for the artwork.
+The Android app also includes other open-source software, listed with its licenses in [NOTICES.txt](app/NOTICES.txt) and in the app under Settings.
+
+Lantern is an independent, free project. It is not made, endorsed or approved by AniList, MyAnimeList, Kitsu, Kodi, Crunchyroll, HIDIVE or any other service it can open. Their names belong to them.

@@ -19,6 +19,12 @@ names = [c[0] for c in smart.CATEGORIES]; assert len(set(names)) == len(names) a
 b = api.Api(H.DATA); assert [m['title']['english'][:4] for m in b.browse(1, ['Isekai', 'Comedy'])[0]] == ['KONO', 'That']
 assert 'secret' not in api.clean(H.M[0]['description'])
 b.build_index(wait=lambda s: False)
+# only a few hundred titles are kept, also of a longer list from an older version, and it stays as old as it was
+api.write_json(b.index_path, [dict(H.M[0], id=n) for n in range(1500)]); os.utime(b.index_path, (5e8, 5e8)); assert len(b.load_index()) == len(api.read_json(b.index_path)) == api.KEEP == 300 and b.index_stale()
+real_page, calls_ = api.Api.page, []; api.Api.page = lambda s, **a: (calls_.append(a), ([dict(H.M[0], id=a.get('page', 1) * 100 + n) for n in range(50)], True))[1]; b.build_index(wait=lambda s: False); assert len(calls_) == 6 and len(b.load_index()) == 300; api.Api.page = real_page
+os.remove(b.index_path); b.build_index(wait=lambda s: False)
+like_ = b.look_up(smart.parse('like death note')); assert len(like_) > 5 and like_[0]['title']['english'] == 'Death Note', [m['title']['english'] for m in like_]
+assert [m['title']['english'][:4] for m in b.look_up(smart.parse('funny isekai'))][-2:] == ['KONO', 'That']
 # dubbed or not
 from resources.lib import dubs as DU
 DU.LIST = 'file://' + OUT + '/dubs.json'; json.dump({'dubbed': [m['idMal'] for m in H.M if m['id'] % 3] + list(range(90000, 91200)), 'incomplete': [5001]}, open(OUT + '/dubs.json', 'w'))
@@ -156,7 +162,7 @@ click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 4, 0); assert w.
 click(9000, R['home']); settings(); assert w.view == 'showcase'        # nothing changed there: keep it
 settings(3, 7, 8, 9); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(3, 7, 8, 9)
 settings(2); assert H.SET['titles'] == '1' and w.getControl(52).items[0].label == 'Sousou no Frieren'; settings(2)
-H.PICK['view'] = '4'; settings(10); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
+settings(10); assert H.CMDS[-1][:2] == ('text', 'Privacy policy') and 'AniList' in H.CMDS[-1][2]; H.PICK['view'] = '4'; settings(11); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
 settings(1, 0); assert H.SET['view'] == '0' and w.view == 'showcase'
 w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
 # the pop-out menus themselves
@@ -215,6 +221,14 @@ def multi(fields):
     return b + b'--XX--\r\n'
 def send(url, fields): return ask(UR.Request(url, headers={'Content-Type': 'multipart/form-data; boundary=XX'}), multi(fields))
 got_ = []; pg = phone.Page('127.0.0.1', {'anilist': '"><script>'}, lambda *a: got_.append(a)); root = pg.url.rsplit('/', 1)[0]
+# nothing is shown or taken before the person agrees to the privacy policy, and they are asked once
+LE = phone.legal; AGREED = H.DATA + '/agreed.txt'; first_ = ask(pg.url)[1]; open(OUT + '/phone0.html', 'w').write(first_)
+assert 'Agree and continue' in first_ and 'MyAnimeList and Kitsu: your name' in first_ and 'name="anilist"' not in first_ and 'login' not in first_
+assert send(pg.url, {'anilist': b'x'})[0] == 400 and not got_ and not pg.done.is_set() and 'Agree and continue' in ask(pg.url + '?signed=junk')[1]
+assert send(pg.url, {'agree': b'1'})[0] == 200 and 'name="anilist"' in ask(pg.url)[1] and not got_ and not os.path.exists(AGREED)
+two_ = phone.Page('127.0.0.1', {}, lambda *a: '', folder=H.DATA); assert send(two_.url, {'agree': b'1'})[0] == 200 and LE.agreed(H.DATA); two_.close()
+two_ = phone.Page('127.0.0.1', {}, lambda *a: '', folder=H.DATA); assert 'name="anilist"' in ask(two_.url)[1]; two_.close(); LE.VERSION = 2; assert not LE.agreed(H.DATA); LE.VERSION = 1
+assert open('PRIVACY.md', encoding='utf-8').read() == LE.markdown() and '<' not in LE.text()
 assert ask(root + '/')[0] == ask(root + '/wrong')[0] == send(root + '/wrong', {'anilist': b'x'})[0] == 404 and not got_
 code_, body = ask(pg.url); assert code_ == 200 and '<script>' not in body and 'go=export' in body and 'Remove the' not in body
 open(OUT + '/phone.html', 'w').write(body.replace('&quot;&gt;&lt;script&gt;', ''))
@@ -222,7 +236,7 @@ assert ask(pg.url, b'anilist=x')[0] == 400 and not got_
 binary = bytes(range(256)) * 9 + b'\r\n--X\r\n\n\r'
 assert send(pg.url, {'anilist': b' https://anilist.co/user/Some%20One/animelist ', 'mal': b'me_2', 'malkey': b' ab12-', 'kitsu': b'', 'spoilers': b'true', 'file': binary})[0] == 200
 assert got_ == [({'anilist': 'Some One', 'mal': 'me_2', 'malkey': 'ab12', 'kitsu': ''}, binary, False)] and pg.done.is_set(), got_
-pg.close(); pg = phone.Page('127.0.0.1', {}, lambda *a: '', True, True); body2 = ask(pg.url)[1]; open(OUT + '/phone2.html', 'w').write(body2)
+pg.close(); pg = phone.Page('127.0.0.1', {}, lambda *a: '', True, True, folder=H.DATA); body2 = ask(pg.url)[1]; open(OUT + '/phone2.html', 'w').write(body2)
 assert body2.index('id="mal"') < body2.index('id="anilist"') and 'client ID' not in body2 and 'name="file"' in body2 and 'Remove the' in body2
 pg.close(); assert phone.local_address('192.168.1.5') == '192.168.1.5'
 XML_ = lambda rows: ('<?xml version="1.0" encoding="UTF-8" ?>\n<!-- made by MAL -->\n<myanimelist><myinfo><user_export_type>1</user_export_type></myinfo>%s</myanimelist>' % ''.join(
@@ -374,7 +388,7 @@ print(hist.problems); hist.refresh({}); assert not hist.all(); LS.get_json = rea
 hist.refresh({'mal': ('me', '')}); assert 'not available' in hist.problems[0]
 # MyAnimeList by name through the helper site
 def web(url, headers=None):
-    assert url == 'https://h.example/api/mal?user=me&dates=1' and not headers; return {'entries': [[5006, 'completed', 9, 24, '2026-03-04'], [5009, 'odd', 0, 0], [5010, 'watching', 0, 3]]}
+    assert url == 'https://h.example/api/mal?user=me&dates=1' and headers == {'Authorization': 'none'}; return {'entries': [[5006, 'completed', 9, 24, '2026-03-04'], [5009, 'odd', 0, 0], [5010, 'watching', 0, 3]]}
 LS.get_json = web; hist.refresh({'mal': ('me', 'https://h.example')}); assert {m['id']: (e['status'], e['score'], e['progress']) for m, e in hist.all()} == {7: ('done', 90, 24), 11: ('now', 0, 3)}, hist.problems
 LS.get_json = real
 class Net:

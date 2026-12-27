@@ -38,6 +38,7 @@ android {
 def core = layout.buildDirectory.dir('core')
 tasks.register('copyCore', Copy) {
     from('../script.lantern/resources/lib') { exclude 'addons.py', 'track.py', 'ui.py', 'panels.py', 'update.py', 'voice.py', '__pycache__/**' }
+    from('NOTICES.txt')
     into core.map { it.dir('lantern') }
 }
 chaquopy {

@@ -90,7 +90,7 @@ def read_mal(api, name, key=''):
         raise api_mod.ApiError('reading it by name is not available right now. Choose Connect accounts to send your list as a file instead.')
     names = {'completed': DONE, 'watching': NOW, 'on_hold': PAUSED, 'dropped': DROPPED, 'plan_to_watch': PLANNED}
     if key.startswith('https://'):
-        got = get_json(key + '/api/mal?' + urllib.parse.urlencode({'user': name, 'dates': 1}))
+        got = get_json(key + '/api/mal?' + urllib.parse.urlencode({'user': name, 'dates': 1}), {'Authorization': 'none'})       # Vercel never caches the answer to a request with this header
         return {('mal', int(x[0])): entry(names[x[1]], x[2] * 10, x[3], x[4] if len(x) > 4 else '') for x in got['entries'] if x[1] in names}, {}
     signed = key.startswith('Bearer ')
     url = MAL + 'users/%s/animelist?fields=list_status&limit=500' % ('@me' if signed else urllib.parse.quote(name, safe=''))

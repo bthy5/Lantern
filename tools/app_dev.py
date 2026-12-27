@@ -6,6 +6,9 @@ LIB = os.path.join(ROOT, 'script.lantern/resources/lib')
 pkg = types.ModuleType('lantern'); pkg.__path__ = [LIB]; sys.modules['lantern'] = pkg
 sys.path[:0] = [os.path.join(ROOT, 'app/src/main/python'), HERE]
 import lantern_app as L
+import pkgutil
+real_data = pkgutil.get_data
+pkgutil.get_data = lambda p, f: open(os.path.join(ROOT, 'app', f), 'rb').read() if p == 'lantern' else real_data(p, f)       # the build puts it there
 WEB = os.path.join(ROOT, 'app/src/main/assets/web')
 VERSION = re.search(r'name="Lantern" version="([\d.]+)"', open(ROOT + '/script.lantern/addon.xml', encoding='utf-8').read()).group(1)
 

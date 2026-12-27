@@ -18,7 +18,7 @@ const call = async (url, method = 'GET') => { asked = []; const h = {}; let out;
   const [code, body, head] = await call('/api/mal?user=me_1');
   assert.deepStrictEqual([code, body], [200, { entries: [[1, 'completed', 9, 12], [2, 'watching', 0, 3]] }]);
   assert.deepStrictEqual((await call('/api/mal?user=me_1&dates=1'))[1].entries[0], [1, 'completed', 9, 12, '']); asked.splice(2);
-  assert.equal(asked.length, 2); assert(asked.every(a => a[1] === 'SECRETID')); assert(head['Cache-Control'].includes('s-maxage=600'));
+  assert.equal(asked.length, 2); assert(asked.every(a => a[1] === 'SECRETID')); assert.equal(head['Cache-Control'], 'no-store');
   for (const [got, want] of [[404, 404], [403, 403], [500, 502]]) { answer = () => [got, {}]; const r = await call('/api/mal?user=me'); assert.equal(r[0], want); assert.equal(r[2]['Cache-Control'], 'no-store'); }
   answer = () => { throw new Error('down'); }; assert.equal((await call('/api/mal?user=me'))[0], 502);
   console.log('helper checks passed');

@@ -1,5 +1,13 @@
 # Changes
 
+## 2.5.1
+
+- A privacy policy, in Settings and on GitHub. The connect page asks you to agree to it before anything is connected.
+- Lantern keeps 300 popular titles on the device instead of 1,500, to respect AniList's rules. Searches such as "like Death Note", For you and Surprise me now look up a few fitting titles when you use them.
+- MyAnimeList lists read by name are no longer kept for 10 minutes by the helper site's host.
+- Old lookups are cleared from the app after two days, as they already were in Kodi.
+- The app lists the open-source software it includes, under Settings.
+
 ## 2.5.0
 
 - Lantern as an app of its own, for Android TV, Google TV, phones and tablets. It has one look for the remote and one for touch, works without Kodi, and updates itself. From now on every version comes out for both.

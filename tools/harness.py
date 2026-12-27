@@ -50,6 +50,7 @@ class Dlg:
     def yesno(s, h, m): return DIALOG.pop(0)
     def numeric(s, t, h, d=''): return str(DIALOG.pop(0))
     def ok(s, h, m): CMDS.append(('ok', h, m))
+    def textviewer(s, h, t): CMDS.append(('text', h, t))
     def notification(s, *a):
         assert re.search('My list|Saved to|seen$|^Finished|could not be updated|Sign in to', a[1]), a
         CMDS.append(a)

@@ -24,7 +24,7 @@ msgid "AniList name"
 msgstr ""
 
 msgctxt "#32005"
-msgid "Fills My list, Watched and For you from your AniList anime list. The list must be public. No password needed."
+msgid "Fills My list, Watched and For you from your AniList anime list. The list must be public. No password needed. By adding a name you agree to the privacy policy in Lantern's settings."
 msgstr ""
 
 msgctxt "#32006"
@@ -56,7 +56,7 @@ msgid "MyAnimeList name"
 msgstr ""
 
 msgctxt "#32013"
-msgid "Reads your MyAnimeList anime list. The list must be public. No password needed."
+msgid "Reads your MyAnimeList anime list. The list must be public. No password needed. By adding a name you agree to the privacy policy in Lantern's settings."
 msgstr ""
 
 msgctxt "#32014"
@@ -72,7 +72,7 @@ msgid "Kitsu name"
 msgstr ""
 
 msgctxt "#32017"
-msgid "Reads your Kitsu anime library. The library must be public. No password needed."
+msgid "Reads your Kitsu anime library. The library must be public. No password needed. By adding a name you agree to the privacy policy in Lantern's settings."
 msgstr ""
 
 msgctxt "#32018"

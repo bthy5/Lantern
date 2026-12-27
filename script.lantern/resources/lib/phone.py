@@ -12,6 +12,8 @@ import socket
 import threading
 import urllib.parse
 
+from . import legal
+
 FIELDS = [('anilist', 'AniList name'), ('kitsu', 'Kitsu name'), ('mal', 'MyAnimeList name'), ('malkey', 'MyAnimeList client ID')]
 FORM = '''<h1>Connect to Lantern</h1><p>Fill in only the ones you use. No passwords needed.</p>
 <form method="post" enctype="multipart/form-data">%(anilist)s%(names)s<label for="file">MyAnimeList</label>%(steps)s
@@ -30,10 +32,13 @@ BY_NAME = '''<h1>Connect to Lantern</h1><p>Type the names you use and leave the 
 SIGN = '''<h1>Connect to Lantern</h1><p>Sign in to the ones you use, then press Done. You sign in on their own page, so Lantern never sees your password.</p>
 %(note)s%(sign)s<form method="post" enctype="multipart/form-data">%(kitsu)s<small>Your Kitsu library must be public.</small>
 %(rest)s<button>Done</button></form>'''
+FIRST = '''<h1>Before you connect</h1><p>%s</p><details><summary>Read the privacy policy</summary>%s</details>
+<form method="post" enctype="multipart/form-data"><input type="hidden" name="agree" value="1"><button>Agree and continue</button></form>
+<small>Nothing is connected until you agree.</small>'''
 MOST = 12000000     # bytes
 PAGE = '''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lantern</title><style>body{background:#10191c;color:#f3eee3;font:17px/1.5 system-ui,sans-serif;margin:0 auto;padding:24px;max-width:460px}
-h1{font-size:24px;margin:0 0 8px}p,small{color:#a9b8b8}label{display:block;margin:22px 0 6px;font-weight:600}small{display:block;margin-top:6px;font-size:15px}
+h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:20px 0 4px}ul{padding-left:20px;margin:4px 0}li{color:#a9b8b8;margin:6px 0;overflow-wrap:anywhere}p,small{color:#a9b8b8}label{display:block;margin:22px 0 6px;font-weight:600}small{display:block;margin-top:6px;font-size:15px}
 input{box-sizing:border-box;width:100%%;padding:13px;border:1px solid #2c3d42;border-radius:10px;background:#1a272b;color:#f3eee3;font-size:17px}
 button{width:100%%;margin-top:28px;padding:15px;border:0;border-radius:10px;background:#ffb454;color:#1b1408;font-size:18px;font-weight:600}a{color:#ffb454}.go{display:block;margin-top:14px;padding:15px;border-radius:10px;background:#1a272b;border:1px solid #ffb454;text-align:center;text-decoration:none;font-weight:600}.on{margin-top:14px;padding:13px;border-radius:10px;background:#1a272b}.on label{margin:8px 0 0}.note{color:#ffb454}ol{padding-left:22px;margin:6px 0 12px}details{margin-top:22px}summary{color:#a9b8b8}.tick{display:flex;gap:10px;font-weight:400}.tick input{width:auto}</style></head><body>%s</body></html>'''
 
@@ -62,12 +67,13 @@ def tidy(field, value):
 
 
 class Page:
-    def __init__(self, address, current, save, have_file=False, by_name=False, signin=None):
+    def __init__(self, address, current, save, have_file=False, by_name=False, signin=None, folder=None):
         """current: {field: value}. save(names, file bytes or None, forget the old file) returns a line to show,
         or raises ValueError with the reason it could not.
-        signin: None, or an object with services {key: label}, names() {key: account}, link(key, back), finish(sealed) and sign_out(key)."""
+        signin: None, or an object with services {key: label}, names() {key: account}, link(key, back), finish(sealed) and sign_out(key).
+        folder: where it is kept that the person agreed to the privacy policy. Nothing is taken until they have."""
         self.token, self.done = secrets.token_urlsafe(9), threading.Event()
-        self.note, self.changed = '', False
+        self.note, self.changed, self.agreed = '', False, bool(folder) and legal.agreed(folder)
         page = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -124,6 +130,8 @@ class Page:
 
             def do_GET(self):
                 if self.allowed():
+                    if not page.agreed:
+                        return self.reply(FIRST % (html.escape(legal.SHORT), legal.page()))
                     if '?' in self.path and signin:
                         return self.back_from(self.path.split('?', 1)[1])
                     box = {k: '<label for="%s">%s</label><input id="%s" name="%s" value="%s" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">' % (
@@ -146,6 +154,16 @@ class Page:
                     body = self.rfile.read(int(size))
                     parts = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(b'Content-Type: ' + kind.encode('latin-1', 'replace') + b'\r\n\r\n' + body)
                     form = {p.get_param('name', header='content-disposition'): p.get_payload(decode=True) or b'' for p in parts.iter_parts()}
+                    if not page.agreed:
+                        if 'agree' not in form:
+                            raise ValueError('Please agree to the privacy policy first.')
+                        page.agreed = True
+                        if folder:
+                            legal.agree(folder)
+                        self.send_response(303)
+                        self.send_header('Location', '/' + page.token)
+                        self.send_header('Content-Length', '0')
+                        return self.end_headers()
                     note = save({k: tidy(k, form[k].decode('utf-8', 'replace')) for k, _ in FIELDS if k in form}, form.get('file') or None, 'forget' in form)
                     for k in (signin.services if signin else ()):
                         if 'out_' + k in form:

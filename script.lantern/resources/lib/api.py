@@ -11,6 +11,7 @@ import urllib.request
 from . import smart
 
 URL = 'https://graphql.anilist.co'
+KEEP = 300          # best known titles kept on the device. AniList does not allow collecting its data in bulk, so keep this small
 CARD = '''id idMal title{romaji english native} synonyms format status episodes duration seasonYear averageScore popularity
 genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage startDate{year month day}
 nextAiringEpisode{airingAt episode} tags{name rank isMediaSpoiler}'''
@@ -77,7 +78,7 @@ class Api:
         p = self.gql(q, args, ttl)['Page']
         return [m for m in p['media'] if not smart.barred(m)], p['pageInfo']['hasNextPage']
 
-    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None, drop=(), only=None):
+    def browse(self, page, cats=(), filters=None, sort='TRENDING_DESC', season=None, drop=(), only=None, ttl=3600):
         """One screenful of titles, without the ids in drop, and with only(title) true. Reads extra pages when that or mixed categories thin the results."""
         f = filters or {}
         a = {'sort': [sort], 'status': f.get('status'), 'format_in': list(f['type']) if f.get('type') else None}
@@ -104,7 +105,7 @@ class Api:
                 a['genre_in'] = [v for k, v in smart.CAT[lead][2] if k == smart.G]
         got, more = [], True
         for _ in range(8 if only else 4):
-            media, more = self.page(page=page, adult=adult, **a)
+            media, more = self.page(page=page, adult=adult, ttl=ttl, **a)
             got += [m for m in media if m['id'] not in drop and (not only or only(m)) and all(smart.in_category(m, c) for c in cats)]
             page += 1
             if len(got) >= 21 or not more:
@@ -113,6 +114,19 @@ class Api:
 
     def search(self, text):
         return self.page(search=text, sort=['SEARCH_MATCH'], ttl=86400)[0]
+
+    def look_up(self, parsed):
+        """What AniList has for something typed in search. parsed: from smart.parse."""
+        words = (parsed['like'] or parsed['title']) + (' season %d' % parsed['season'] if parsed['season'] else '')
+        out = self.search(words) if words.strip() else []
+        if parsed['like']:
+            if out:         # what its fans suggest, and more of its most telling category
+                out += self.suggested_by_fans(out[:1])[0]
+                cats = sorted((c for c, _, _ in smart.categories() if smart.in_category(out[0], c)), key=lambda c: any(k == smart.G for k, _ in smart.CAT[c][2]))
+                out += self.browse(1, cats[:1], {}, 'POPULARITY_DESC', ttl=86400)[0] if cats else []
+        elif parsed['cats']:
+            out += self.browse(1, parsed['cats'], {'year': parsed['years'], 'type': [parsed['format']] if parsed['format'] else None}, 'POPULARITY_DESC')[0]
+        return out
 
     def calendar(self, start, end):
         out, page = [], 1
@@ -154,7 +168,7 @@ class Api:
     def anilist_all(self, user, token=''):
         q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,sort:UPDATED_TIME_DESC){
         lists{isCustomList entries{progress status score(format:POINT_100) completedAt{year month} media{isAdult %s}}}}}''' % CARD
-        data = (self._post(q, {'u': user}, token) if token else self.gql(q, {'u': user}, 900))['MediaListCollection']
+        data = self._post(q, {'u': user}, token)['MediaListCollection']
         return [e for l in data['lists'] if not l.get('isCustomList') for e in l['entries']]
 
     def sequels(self, ids):
@@ -183,17 +197,22 @@ class Api:
 
     def load_index(self):
         try:
-            return read_json(self.index_path)
+            media = read_json(self.index_path)
+            if len(media) > KEEP:       # from before 2.5.1
+                media, at = media[:KEEP], os.path.getmtime(self.index_path)
+                write_json(self.index_path, media)
+                os.utime(self.index_path, (at, at))
+            return media
         except (OSError, ValueError):
             return []
 
     def index_stale(self):
         try:
-            return time.time() - os.path.getmtime(self.index_path) > 7 * 86400
+            return time.time() - os.path.getmtime(self.index_path) > 14 * 86400
         except OSError:
             return True
 
-    def build_index(self, pages=30, wait=time.sleep):
+    def build_index(self, pages=KEEP // 50, wait=time.sleep):
         """Most popular titles, fetched gently in the background. wait() returns True to stop."""
         out = {}
         for p in range(1, pages + 1):

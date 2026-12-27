@@ -1,5 +1,6 @@
 """Works out For you and keeps the result on disk, so the page can open at once. Used by the window and by the
 background service. No Kodi imports: settings come in through get(name)."""
+import math
 import os
 import random
 import time
@@ -58,7 +59,33 @@ def work_out(api, history, pool=(), log=lambda text: None):
     except api_mod.ApiError as e:
         log(str(e))
         extra, votes = [], {}
+    try:
+        extra += to_taste(api, history, pool)
+    except api_mod.ApiError as e:
+        log(str(e))
     return lists.recommend(history, extra + pool, votes)
+
+
+def to_taste(api, history, pool, count=4):
+    """Well rated titles from the categories this person likes more than most do. A few small requests every other day."""
+    fans, names = lists.liked(history, 20), [c for c, _, _ in smart.categories()]
+    share = lambda media, c: sum(smart.in_category(m, c) for m in media) / float(len(media) or 1)
+    weight = {c: share(fans, c) * math.log(2 + 1 / (share(pool, c) + .02)) for c in names}
+    out = []
+    for c in sorted((c for c in names if weight[c]), key=lambda c: -weight[c])[:count]:
+        out += api.browse(1, [c], {'score': 70}, 'POPULARITY_DESC', ttl=2 * 86400)[0]
+    return out
+
+
+def for_mood(api, cats, length, log=lambda text: None):
+    """Well rated titles to choose a surprise from."""
+    f, out = {'score': 72, 'type': ['MOVIE'] if length == 'movie' else None, 'length': length if length and length != 'movie' else None}, []
+    try:
+        for c in cats[:2] or [None]:
+            out += api.browse(1, [c] if c else (), f, 'POPULARITY_DESC', ttl=86400)[0]
+    except api_mod.ApiError as e:
+        log(str(e))
+    return out
 
 
 class Saved:

@@ -11,7 +11,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-from lantern import accounts, choice, dubs, foryou, home, lists, people, phone, playing, progress, qr, smart, swap, year
+from lantern import accounts, choice, dubs, foryou, home, legal, lists, people, phone, playing, progress, qr, smart, swap, year
 from lantern import api as api_mod
 
 import kodi
@@ -169,6 +169,7 @@ class App:
                 self.log('%s: %s %s' % (what, type(e).__name__, e))
         folder = self.folder
         new = attempt('Dubs', self.dubs.refresh)
+        attempt('Tidying', self.api.tidy)
         if not self.index.media:
             attempt('Titles', self.load_index)
         attempt('Lists', self.seen)
@@ -313,10 +314,7 @@ class App:
         found = self.index.search(text) if len(text.strip()) > 1 else []
         if online and len(text.strip()) > 1:
             try:
-                words = (parsed['like'] or parsed['title']) + (' season %d' % parsed['season'] if parsed['season'] else '')
-                extra = self.api.search(words) if words.strip() else []
-                if parsed['cats'] and not parsed['like']:
-                    extra += self.api.browse(1, parsed['cats'], {'year': parsed['years'], 'type': [parsed['format']] if parsed['format'] else None}, 'POPULARITY_DESC')[0]
+                extra = self.api.look_up(parsed)
                 self.index.add(extra)
                 found = self.index.search(text)
                 if not parsed['like']:
@@ -517,6 +515,7 @@ class App:
                 pass
         c = self.chosen('home', choice_)
         rows, pool = [x for x in foryou.Saved(self.folder, self.get).rows if self.dubs.suits(x[0], c.d['voice'])], [m for m in self.index.media.values() if self.dubs.suits(m, c.d['voice'])]
+        pool += [m for m in foryou.for_mood(self.api, foryou.MOODS[mood][2], foryou.TIMES[length][2], self.log) if self.dubs.suits(m, c.d['voice'])]
         m = foryou.surprise(rows, pool, self.entries, foryou.MOODS[mood][2], foryou.TIMES[length][2], had)
         return self.card(m) if m else None
 
@@ -567,7 +566,7 @@ class App:
                 for k, v in names.items():
                     self.put(k, v)
                 return note
-            self.page = phone.Page(address, {k: self.get(k) for k, _ in phone.FIELDS}, keep, os.path.exists(foryou.mal_file(self.folder)), bool(helper), self.sign)
+            self.page = phone.Page(address, {k: self.get(k) for k, _ in phone.FIELDS}, keep, os.path.exists(foryou.mal_file(self.folder)), bool(helper), self.sign, self.folder)
             path = self.base + 'connect.png'
             qr.png(self.page.url, path)
             with open(path, 'rb') as f:
@@ -603,6 +602,12 @@ class App:
     def do_kodi(self, id):
         """Kodi has been opened: hands it the title. False if it could not be reached."""
         return kodi.watch(int(id))
+
+    def do_legal(self, what):
+        if what == 'privacy':
+            return legal.text()
+        import pkgutil
+        return pkgutil.get_data('lantern', 'NOTICES.txt').decode('utf-8')
 
     # ----- keeping the app itself up to date -----
     def do_update(self, act='check'):

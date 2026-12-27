@@ -231,6 +231,7 @@ async function act(a) {
   if (what === 'surprise') return surprise();
   if (what === 'year') return yearPage();
   if (what === 'accounts') return connect();
+  if (what === 'settings') return settings();
   if (what === 'filter') return filters();
   if (what === 'drop') { const [k, v] = S.told.tokens[+x]; S.choice[k] = Array.isArray(S.choice[k]) && ['cats', 'type'].includes(k) ? S.choice[k].filter(y => y !== v) : null; if (S.section === 'categories' && k === 'cats' && !S.choice.cats.length) return go('categories'); return again(); }
   if (what === 'clear') { for (const k in S.choice) if (k !== 'sort') S.choice[k] = Array.isArray(S.choice[k]) && ['cats', 'type'].includes(k) ? [] : null; if (S.section === 'categories') return go('categories'); return again(); }
@@ -530,6 +531,13 @@ async function connect() {
     if (r.done || r.changed) { toast('Reading your lists', 6000); const got = await call('lists'); boot.connected = got.connected; toast(got.problems[0] || `Your lists have ${got.titles} titles`); go(S.section); }
   } catch (e) { trouble(e); }
 }
+async function read(name, what) {
+  let text;
+  try { text = await call('legal', { what }); } catch (e) { return trouble(e); }
+  const l = layer(`${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<h2>${esc(name)}</h2><div class="read" data-f tabindex="0">${esc(text)}</div>`, 'page');
+  l.onclick = e => { if (e.target.closest('.leave')) close(l); };
+  if (TV) light($('.read', l));
+}
 async function settings() {
   const get = k => boot.settings[k], onoff = k => get(k) === 'true' ? 'On' : 'Off', cycle = (k, all) => all[(all.findIndex(x => x[0] === get(k)) + 1) % all.length][0];
   const SIZE = [['normal', 'Normal'], ['large', 'Large'], ['small', 'Small']], LOOK = [['auto', 'Automatic'], ['tv', 'TV'], ['phone', 'Phone']];
@@ -541,14 +549,14 @@ async function settings() {
       ['spoilers', 'Hide synopses', 'hide', 'Keeps stories free of spoilers', onoff('spoilers')], ['report', 'Update my accounts', 'send', 'With what you watch, once you have signed in', onoff('report')], ['alerts', 'New episode alerts', 'bell', 'For titles you follow', onoff('alerts')]];
     if (N) all.push(['access', 'Notice episodes by itself', 'eye', N.canSee() ? 'Lantern can see what other apps play' : 'Lets Lantern see what Crunchyroll and others play', N.canSee() ? 'On' : 'Off']);
     if (N && N.hasKodi()) all.push(['kodi', 'Share with Kodi', 'kodi', 'Episodes seen there and here', onoff('kodi')]);
-    all.push(['adult', 'Adults-only category', 'lock', 'For viewers 18 and over', onoff('adult')], ['updates', 'Update by itself', 'refresh', `This is version ${boot.version}`, onoff('updates')]);
+    all.push(['adult', 'Adults-only category', 'lock', 'For viewers 18 and over', onoff('adult')], ['updates', 'Update by itself', 'refresh', `This is version ${boot.version}`, onoff('updates')], ['privacy', 'Privacy policy', 'text', 'What stays here, and what is sent', ''], ['notices', 'Open-source licenses', 'text', 'For the software inside this app', '']);
     keys = all.map(x => x[0]);
     return all.map(x => ({ label: x[1], icon: x[2], note: x[3], value: x[4] }));
   };
   await menu('Settings', rows(), {
     sub: 'Changes are saved as you make them', handler: async i => {
       const k = keys[i];
-      if (['people', 'accounts', 'access'].includes(k)) { leaveTo = k; return null; }
+      if (['people', 'accounts', 'access', 'privacy', 'notices'].includes(k)) { leaveTo = k; return null; }
       const v = k === 'size' ? cycle(k, SIZE) : k === 'interface' ? cycle(k, LOOK) : k === 'titles' ? (get(k) === '1' ? '0' : '1') : get(k) === 'true' ? 'false' : 'true';
       boot = { ...boot, ...await call('setting', { key: k, value: v }) };
       if (['size', 'titles', 'spoilers', 'adult', 'interface'].includes(k)) redo = true;
@@ -558,6 +566,7 @@ async function settings() {
   });
   if (leaveTo === 'people') { if (await persons()) { S.group = ''; S.query = ''; for (const k in cards) delete cards[k]; return go('home'); } boot = await call('boot'); return; }
   if (leaveTo === 'accounts') return connect();
+  if (leaveTo === 'privacy' || leaveTo === 'notices') return read(leaveTo === 'privacy' ? 'Privacy policy' : 'Open-source licenses', leaveTo);
   if (leaveTo === 'access') return access();
   if (redo) { pick(); go(S.section, S.choice, { keep: true }); }
 }
@@ -660,6 +669,7 @@ function key(name, down, many) {
   }
   if (!down) { if (press && !press.t) press = null; return true; }
   if (name === 'back') return back();
+  if (f && f.classList.contains('read') && (name === 'up' || name === 'down')) { f.scrollBy({ top: (name === 'up' ? -.7 : .7) * f.clientHeight, behavior: many ? 'instant' : 'smooth' }); return true; }
   if (name === 'menu') { const c = f && f.closest('.card'); if (c && c.dataset.id) hold(+c.dataset.id, c.dataset.kind); else settings(); return true; }
   press = { many };
   move(name);
