@@ -128,11 +128,12 @@ public class MainActivity extends Activity {
         js("window.__noted&&__noted(" + JSONObject.quote(name) + "," + episode + ")");
     }
 
+    void failed(String why) { js("window.__failed&&__failed(" + JSONObject.quote(why) + ")"); }
+
     // ----- coming and going -----
     @Override protected void onResume() {
         super.onResume();
         showing = this;
-        later = null;
         web.onResume();
         js("window.__resume&&__resume()");
         Updater.carryOn(this);

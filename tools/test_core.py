@@ -51,7 +51,8 @@ s = kodi_({'who': 'Kai', 'alone': False, 'eps': {'9': {'media': K.M[8], 'seen': 
 apk = b'pretend app' * 5000; new = {'version': '2.5.1', 'sha256': hashlib.sha256(apk).hexdigest(), 'size': len(apk), 'notes': 'n'}; real_open = L.urllib.request.urlopen
 L.urllib.request.urlopen = lambda r, timeout=0: io.BytesIO(json.dumps(new).encode() if r.full_url.endswith('.json') else apk)
 assert do('update')['version'] == '2.5.1'; r = do('update', act='get'); assert open(r['path'], 'rb').read() == apk
-new['sha256'] = '0' * 64; assert 'one piece' in json.loads(L.call('update', '{"act":"get"}'))['error'] and not os.path.exists(r['path'])
+asked_ = []; keep_ = L.urllib.request.urlopen; L.urllib.request.urlopen = lambda r, timeout=0: asked_.append(r.full_url) or keep_(r, timeout); do('update', act='get'); assert len(asked_) == 1 and do('update', act='auto')['path']; A.put('updates', 'false'); assert do('update', act='auto') is None; A.put('updates', 'true'); L.urllib.request.urlopen = keep_      # not downloaded twice
+new['sha256'] = '0' * 64; assert 'one piece' in json.loads(L.call('update', '{"act":"get"}'))['error'] and not os.path.exists(r['path'] + '.part')
 for v in ('2.5.0', '2.4.9', '1.10.0'): new['version'] = v; assert do('update') is None
 L.urllib.request.urlopen = real_open
 # the texts behind Settings, and old lookups cleared away

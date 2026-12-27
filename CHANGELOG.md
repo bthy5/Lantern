@@ -1,5 +1,12 @@
 # Changes
 
+## 2.6.2
+
+- The app looks for a new version as soon as it opens and each time you come back to it, instead of after everything else had loaded.
+- An update that is ready stays at the top of Home until it is installed. Before, it was skipped for good if a page happened to be open.
+- Settings > Check for an update. When an update can't be installed, the app says why.
+- Between uses the app updates in the background, on Wi-Fi, where Android allows that: from Android 12, once it has updated itself before.
+
 ## 2.6.1
 
 - The app uses the whole screen on phones and tablets, without the clock and battery. Swipe down to see them.

@@ -49,7 +49,7 @@ class App:
     def __init__(self, folder, version='0', log=print):
         self.base, self.version, self.log = os.path.join(folder, ''), version, log
         os.makedirs(self.base, exist_ok=True)
-        self.lock, self.reading = threading.RLock(), threading.RLock()
+        self.lock, self.reading, self.updating = threading.RLock(), threading.RLock(), threading.Lock()
         self.settings = dict(DEFAULTS, **people.FRESH)
         try:
             self.settings.update(api_mod.read_json(self.base + 'settings.json'))
@@ -620,28 +620,44 @@ class App:
 
     # ----- keeping the app itself up to date -----
     def do_update(self, act='check'):
+        """check: whether there is a newer version. get: also downloads it. auto: the same for the background, if the person wants that."""
+        if act == 'auto' and self.get('updates') != 'true':
+            return None
         ask = lambda name, t: urllib.request.urlopen(urllib.request.Request(FEED + name, headers={'User-Agent': 'Lantern-Android/1.0'}), timeout=t)
-        with ask('lantern.json', 8) as r:
+        with ask('lantern.json', 15) as r:
             new = json.loads(r.read(20000).decode())
         number = lambda v: tuple(int(x) for x in str(v).split('.'))
+        path = self.base + 'update.apk'
         if number(new['version']) <= number(self.version):
+            if os.path.exists(path):        # installed by now
+                os.remove(path)
             return None
         if act == 'check':
             return {'version': new['version'], 'notes': new.get('notes', '')}
-        path, h, got = self.base + 'update.apk', hashlib.sha256(), 0
-        with ask('lantern.apk', 30) as r, open(path, 'wb') as f:
-            while True:
-                b = r.read(1 << 17)
-                if not b:
-                    break
-                f.write(b)
-                h.update(b)
-                got += len(b)
-                self.heard['update'] = got / float(new.get('size') or 30e6)
-        if h.hexdigest() != new['sha256']:
-            os.remove(path)
-            raise api_mod.ApiError('The update did not arrive in one piece. Try again.')
+        with self.updating:
+            if not (os.path.exists(path) and self.sum(path) == new['sha256']):
+                with ask('lantern.apk', 30) as r, open(path + '.part', 'wb') as f:
+                    got = 0
+                    while True:
+                        b = r.read(1 << 17)
+                        if not b:
+                            break
+                        f.write(b)
+                        got += len(b)
+                        self.heard['update'] = got / float(new.get('size') or 30e6)
+                if self.sum(path + '.part') != new['sha256']:
+                    os.remove(path + '.part')
+                    raise api_mod.ApiError('The update did not arrive in one piece. Try again.')
+                os.replace(path + '.part', path)
         return {'version': new['version'], 'path': path}
+
+    @staticmethod
+    def sum(path):
+        h = hashlib.sha256()
+        with open(path, 'rb') as f:
+            for b in iter(lambda: f.read(1 << 17), b''):
+                h.update(b)
+        return h.hexdigest()
 
     def do_updating(self):
         return min(1, self.heard.get('update', 0))

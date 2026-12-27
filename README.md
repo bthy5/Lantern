@@ -25,7 +25,7 @@ See [what has changed](CHANGELOG.md) in each version.
 1. Download [lantern.apk](https://github.com/bthy5/Lantern/releases/latest/download/lantern.apk) on the device, and open it. On a TV, an app such as Downloader can fetch it.
 2. Allow installing from that source when Android asks.
 
-It needs Android 7 or later and updates itself. The first update asks for permission; from Android 12 later ones install when you leave the app.
+It needs Android 7 or later and updates itself. The first update asks for permission. From Android 12, later ones install by themselves when you leave the app, or in the background on Wi-Fi. Settings > Check for an update looks right away.
 
 ### The Kodi add-on
 

@@ -123,6 +123,7 @@ function heading() {
   else if (cats) ['', ...Object.keys(GROUPS)].filter(g => g !== 'Adults only' || boot.settings.adult === 'true').forEach(g => chips.push(chip(g || 'All', '', 'group:' + g, g === S.group)));
   else if (S.section !== 'search' || S.query) {
     if ((S.section === 'watched' || S.section === 'foryou') && !boot.connected.length) chips.push(chip('Accounts', 'link', 'accounts'));
+    if (S.section === 'home' && fresh_.got) chips.push(chip(`Update to ${fresh_.got.version}`, 'refresh', 'update', true));
     if (S.section === 'home' || S.section === 'foryou') chips.push(chip('Surprise me', 'dice', 'surprise'));
     if (S.section === 'watched') chips.push(chip('Your year', 'star', 'year'));
     chips.push(chip('Filter', 'filter', 'filter', c && c.tokens.length), chip(c ? c.sort : 'Sort', 'sort', 'sort'));
@@ -241,6 +242,7 @@ async function act(a) {
   if (what === 'year') return yearPage();
   if (what === 'accounts') return connect();
   if (what === 'settings') return settings();
+  if (what === 'update') return offer(true);
   if (what === 'filter') return filters();
   if (what === 'drop') { const [k, v] = S.told.tokens[+x]; S.choice[k] = Array.isArray(S.choice[k]) && ['cats', 'type'].includes(k) ? S.choice[k].filter(y => y !== v) : null; if (S.section === 'categories' && k === 'cats' && !S.choice.cats.length) return go('categories'); return again(); }
   if (what === 'clear') { for (const k in S.choice) if (k !== 'sort') S.choice[k] = Array.isArray(S.choice[k]) && ['cats', 'type'].includes(k) ? [] : null; if (S.section === 'categories') return go('categories'); return again(); }
@@ -443,6 +445,7 @@ async function toKodi(c) {
 }
 /** Back in Lantern. Services do not say what was watched there, unless the phone let Lantern see it. */
 window.__resume = async () => {
+  if (upkeep.at) setTimeout(update, 1500);
   let b;
   try { b = await call('back'); } catch (e) { return; }
   if (b && b.noted) toast(`Episode ${b.noted} of ${b.name} noted`);
@@ -558,14 +561,14 @@ async function settings() {
       ['spoilers', 'Hide synopses', 'hide', 'Keeps stories free of spoilers', onoff('spoilers')], ['report', 'Update my accounts', 'send', 'With what you watch, once you have signed in', onoff('report')], ['alerts', 'New episode alerts', 'bell', 'For titles you follow', onoff('alerts')]];
     if (N) all.push(['access', 'Notice episodes by itself', 'eye', N.canSee() ? 'Lantern can see what other apps play' : 'Lets Lantern see what Crunchyroll and others play', N.canSee() ? 'On' : 'Off']);
     if (N && N.hasKodi()) all.push(['kodi', 'Share with Kodi', 'kodi', 'Episodes seen there and here', onoff('kodi')]);
-    all.push(['adult', 'Adults-only category', 'lock', 'For viewers 18 and over', onoff('adult')], ['updates', 'Update by itself', 'refresh', `This is version ${boot.version}`, onoff('updates')], ['privacy', 'Privacy policy', 'text', 'What stays here, and what is sent', ''], ['notices', 'Open-source licenses', 'text', 'For the software inside this app', '']);
+    all.push(['adult', 'Adults-only category', 'lock', 'For viewers 18 and over', onoff('adult')], ['updates', 'Update by itself', 'refresh', 'Downloads new versions when they come out', onoff('updates')], ['check', 'Check for an update', 'refresh', `This is version ${boot.version}`, fresh_.got ? `${fresh_.got.version} is ready` : ''], ['privacy', 'Privacy policy', 'text', 'What stays here, and what is sent', ''], ['notices', 'Open-source licenses', 'text', 'For the software inside this app', '']);
     keys = all.map(x => x[0]);
     return all.map(x => ({ label: x[1], icon: x[2], note: x[3], value: x[4] }));
   };
   await menu('Settings', rows(), {
     sub: 'Changes are saved as you make them', handler: async i => {
       const k = keys[i];
-      if (['people', 'accounts', 'access', 'privacy', 'notices'].includes(k)) { leaveTo = k; return null; }
+      if (['people', 'accounts', 'access', 'privacy', 'notices', 'check'].includes(k)) { leaveTo = k; return null; }
       const v = k === 'size' ? cycle(k, SIZE) : k === 'interface' ? cycle(k, LOOK) : k === 'titles' ? (get(k) === '1' ? '0' : '1') : get(k) === 'true' ? 'false' : 'true';
       boot = { ...boot, ...await call('setting', { key: k, value: v }) };
       if (['size', 'titles', 'spoilers', 'adult', 'interface'].includes(k)) redo = true;
@@ -575,6 +578,7 @@ async function settings() {
   });
   if (leaveTo === 'people') { if (await persons()) { S.group = ''; S.query = ''; for (const k in cards) delete cards[k]; return go('home'); } boot = await call('boot'); return; }
   if (leaveTo === 'accounts') return connect();
+  if (leaveTo === 'check') return update(true);
   if (leaveTo === 'privacy' || leaveTo === 'notices') return read(leaveTo === 'privacy' ? 'Privacy policy' : 'Open-source licenses', leaveTo);
   if (leaveTo === 'access') return access();
   if (redo) { pick(); go(S.section, S.choice, { keep: true }); }
@@ -709,20 +713,35 @@ addEventListener('focusout', () => setTimeout(shape, 400));
 async function upkeep() {
   upkeep.at = Date.now();
   try { const r = await call('upkeep'); if (r.dubs && !layers.lastElementChild && !S.query) go(S.section, S.choice, { keep: true }); else if (S.section === 'home' && !layers.lastElementChild) freshHome(turn); } catch (e) { console.warn(e.message); }
-  if (boot.settings.updates === 'true' && N) update();
 }
-async function update() {
+/** New versions. Looks when Lantern opens or comes back, and now and then. What was found stays on offer until it is installed. */
+const fresh_ = { got: null, busy: false, at: 0, told: '' };
+async function update(asked) {
+  if (!N || fresh_.busy) return asked && toast('Already looking');
+  if (!asked && (boot.settings.updates !== 'true' || Date.now() - fresh_.at < 10 * 60e3)) return offer();
+  fresh_.busy = true; fresh_.at = Date.now();
+  if (asked) toast('Looking for a new version');
   try {
-    if (update.have || !await call('update')) return;
-    const got = await call('update', { act: 'get' });
-    if (!got) return;
-    update.have = true;
-    if (N.quiet()) { N.installLater(got.path); return toast(`Lantern ${got.version} is ready. It installs when you leave.`, 5000); }
-    if (layers.lastElementChild) return;
-    const i = await menu(`Lantern ${got.version} is ready`, [{ label: 'Update now', icon: 'refresh', note: 'Android asks you to confirm' }, { label: 'Later', icon: 'clock' }]);
-    if (i === 0) N.install(got.path);
-  } catch (e) { console.warn('update: ' + e.message); }
+    const is = await call('update');
+    if (!is) { if (asked) toast(`Version ${boot.version} is the newest`); }
+    else if (!fresh_.got || fresh_.got.version !== is.version) { toast(`Downloading Lantern ${is.version}`, 4000); fresh_.got = await call('update', { act: 'get' }); fresh_.told = ''; }
+  } catch (e) { console.warn('update: ' + e.message); fresh_.at = Date.now() - 8 * 60e3; if (asked) toast(`Could not get the update. ${e.message}`, 6000); }
+  fresh_.busy = false;
+  if (fresh_.got && S.section === 'home') heading();
+  offer(asked);
 }
+/** Android 12 and later let Lantern install by itself once you leave. Otherwise it asks, as soon as nothing else is open, and once per opening. */
+async function offer(asked) {
+  const got = fresh_.got;
+  if (!got) return;
+  if (N.quiet() && !asked) { N.installLater(got.path); if (fresh_.told !== got.version) toast(`Lantern ${got.version} is ready. It installs when you leave.`, 5000); fresh_.told = got.version; return; }
+  if (!asked && fresh_.told === got.version) return;
+  if (!asked && (layers.lastElementChild || document.hidden)) return setTimeout(offer, 15e3);
+  fresh_.told = got.version;
+  console.log(`update ready ${got.version}`);
+  if (await menu(`Lantern ${got.version} is ready`, [{ label: 'Update now', icon: 'refresh', note: 'Lantern closes. Open it again when it is done' }, { label: 'Later', icon: 'clock', note: 'It stays on Home, at the top' }]) === 0) N.install(got.path);
+}
+window.__failed = why => toast(`The update was not installed. ${why}`, 8000);
 const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.remove(); };
 (async () => {
   try {
@@ -735,7 +754,9 @@ const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.r
   } catch (e) { trouble(e); }
   shown();
   setTimeout(upkeep, 1500);
-  setInterval(() => document.hidden || upkeep(), 20 * 60e3);
+  setTimeout(update, 4000);
+  window.__resume();
+  setInterval(() => document.hidden || (upkeep(), update()), 20 * 60e3);
 })();
 window.lantern = { go, open, act, light, search, connect, toast };       // for Android and the checks
 })();

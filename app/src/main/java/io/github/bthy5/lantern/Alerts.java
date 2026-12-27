@@ -11,6 +11,8 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
 import android.os.Build;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -31,9 +33,28 @@ public class Alerts extends JobService {
             } catch (Exception e) {
                 android.util.Log.w("Lantern", "alerts", e);
             }
+            try { update(); } catch (Exception e) { android.util.Log.w("Lantern", "update", e); }
             jobFinished(p, false);
         });
         return true;
+    }
+
+    /** Brings Lantern up to date while nobody is using it, where Android allows that without asking. Elsewhere says once that there is a new version. */
+    private void update() throws Exception {
+        ConnectivityManager net = getSystemService(ConnectivityManager.class);
+        if (MainActivity.showing != null || net == null || net.isActiveNetworkMetered()) return;
+        boolean quiet = Updater.quiet(this);
+        JSONObject got = new JSONObject(Core.call(this, "update", quiet ? "{\"act\":\"auto\"}" : "{}")).optJSONObject("ok");
+        if (got == null) return;
+        if (quiet) {
+            if (MainActivity.showing == null) Updater.install(getApplicationContext(), got.getString("path"));
+            return;
+        }
+        SharedPreferences told = getSharedPreferences("updates", MODE_PRIVATE);
+        String version = got.getString("version");
+        if (version.equals(told.getString("told", ""))) return;
+        told.edit().putString("told", version).apply();
+        show(new JSONObject().put("id", 0).put("name", "Lantern " + version + " is ready").put("text", "Open Lantern to update"));
     }
 
     @Override public boolean onStopJob(JobParameters p) { return false; }

@@ -3,9 +3,9 @@ plugins {
     id 'com.chaquo.python' version '16.1.0'
 }
 
-// One version for Kodi and Android: the add-on's
+// One version for Kodi and Android: the add-on's. -Pas=0.1.0 makes an old one, to try updating with
 def addon = file('../script.lantern/addon.xml').text
-def ver = (addon =~ /name="Lantern" version="([\d.]+)"/)[0][1]
+def ver = findProperty('as') ?: (addon =~ /name="Lantern" version="([\d.]+)"/)[0][1]
 def nums = ver.tokenize('.').collect { it as int }
 
 android {

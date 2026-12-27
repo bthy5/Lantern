@@ -53,7 +53,14 @@ public class Updater extends BroadcastReceiver {
     static void carryOn(Activity a) {
         String path = waiting;
         waiting = null;
-        if (path != null && Build.VERSION.SDK_INT >= 26 && a.getPackageManager().canRequestPackageInstalls()) Core.POOL.execute(() -> install(a.getApplicationContext(), path));
+        if (path == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) tell("Lantern needs to be allowed to install it.");
+        else Core.POOL.execute(() -> install(a.getApplicationContext(), path));
+    }
+
+    private static void tell(String why) {
+        MainActivity a = MainActivity.showing;
+        if (a != null) a.failed(why);
     }
 
     static void install(Context c, String path) {
@@ -75,6 +82,7 @@ public class Updater extends BroadcastReceiver {
             }
         } catch (Exception e) {
             Log.e("Lantern", "update", e);
+            tell("Try again in a moment.");
         }
     }
 
@@ -85,6 +93,7 @@ public class Updater extends BroadcastReceiver {
             if (ask != null) c.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else if (status != PackageInstaller.STATUS_SUCCESS) {
             Log.w("Lantern", "update: " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            if (status != PackageInstaller.STATUS_FAILURE_ABORTED) tell(status == PackageInstaller.STATUS_FAILURE_STORAGE ? "There is not enough free space." : "Android said: " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
         }
     }
 }
