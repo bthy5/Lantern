@@ -315,6 +315,43 @@ def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(
     return False
 
 
+def play_next(addon, folder, ep, trip=None, wait=30):
+    """Opens the list the last episode was played from and plays the next one, as pressing it would. Without an
+    episode, or when it is not plainly there, the list stays on screen. None if the add-on did not show the list."""
+    from . import track
+    settle()
+    xbmc.executebuiltin('ActivateWindow(%s,%s,return)' % (WINDOW[addon['content']], quoted(folder)))
+    mon, end, shown, still = xbmc.Monitor(), time.time() + wait, None, 0
+    while time.time() < end:
+        if mon.waitForAbort(.2) or xbmcgui.Window(10000).getProperty('lantern.open') or trip and trip.over():
+            return False
+        now = looks()
+        if xbmc.getInfoLabel('Container.PluginName') != addon['id'] or xbmc.getCondVisibility('Container.IsUpdating') or xbmc.getCondVisibility('System.HasActiveModalDialog'):
+            shown, still = None, 0
+            continue
+        still = still + 1 if now == shown else 0
+        shown = now
+        if still < 2:
+            continue
+        if not ep:
+            return True
+        at, hits = 'Container.ListItemAbsolute(%d).', []
+        for r in on_screen(500):
+            said = xbmc.getInfoLabel((at + 'Episode') % r['at'])
+            if r['file'].startswith('plugin://') and (int(said) if said.isdigit() else track.number(r['label'])) == ep:
+                hits.append(r)
+        if len(hits) == 1:
+            r = hits[0]
+            if xbmc.getCondVisibility((at + 'IsFolder') % r['at']):
+                xbmc.executebuiltin('Container.Update(%s)' % quoted(r['file']))
+            elif xbmc.getInfoLabel((at + 'Property(IsPlayable)') % r['at']).lower() == 'true':
+                xbmc.executebuiltin('PlayMedia(%s)' % quoted(r['file']))
+            else:
+                xbmc.executebuiltin('RunPlugin(%s)' % quoted(r['file']))
+        return True
+    return None
+
+
 def settle():
     """Kodi refuses to open a window while a dialog is still closing."""
     mon = xbmc.Monitor()

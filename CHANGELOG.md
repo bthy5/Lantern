@@ -1,0 +1,66 @@
+# Changes
+
+## 2.2.0
+
+- Home starts with Continue watching, New episodes, and Next seasons you have not seen.
+- Lantern notes the episodes you play in any Kodi add-on, and how far you got.
+- Continue watching opens the add-on's own episode list and plays the next episode.
+- Watch goes straight to the add-on or app that worked for that show last time. Watch elsewhere picks another.
+- After Crunchyroll, HIDIVE or another streaming app, Lantern asks what you watched. One press notes it.
+- Episodes go to AniList and MyAnimeList once you have signed in. Lists only ever move forward.
+- When the last episode ends, Lantern asks how you liked the show.
+- An update that fails is tried again after 10 minutes instead of a day.
+
+## 2.1.0
+
+- Back from an add-on, the library or a trailer returns to Lantern, on the same page and title. Streaming apps open over Lantern.
+
+## 2.0.0
+
+- A new look, one panel for every filter, seven views, and settings inside Lantern.
+
+## 1.9.2
+
+- Watch opens the exact title when an add-on's search finds it.
+
+## 1.9.1
+
+- For you opens at once with your saved picks, and adds new ones after them.
+- A shorter menu. Press left on it for Settings.
+
+## 1.9.0
+
+- Sign in to AniList and MyAnimeList from your phone. Mark as watched updates them.
+
+## 1.8.0
+
+- Hold OK on a title for Watch and Add to my list.
+- MyAnimeList connects with just a name, through the helper site.
+
+## 1.7.0
+
+- Connect accounts by scanning a QR code with your phone.
+
+## 1.6.0
+
+- Watched and For you, from your AniList, MyAnimeList and Kitsu lists.
+
+## 1.5.0
+
+- A title's official site is listed too.
+
+## 1.4.0
+
+- An optional adults-only category, off by default.
+
+## 1.3.0
+
+- Voice search on Android and Google TV.
+
+## 1.2.0 and 1.2.1
+
+- Where to watch lists every add-on you have installed and searches it for the title, going through New search where there is one.
+
+## 1.1.0
+
+- Lantern checks for updates each time it opens.

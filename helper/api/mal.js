@@ -13,7 +13,8 @@ module.exports = async (req, res) => {
     res.end(JSON.stringify(body));
   };
   if (req.method !== 'GET') return reply(405, { error: 'GET only' });
-  const user = new URL(req.url, 'http://x').searchParams.get('user');
+  const asked = new URL(req.url, 'http://x').searchParams;
+  const user = asked.get('user'), dates = asked.get('dates') === '1';      // older Lanterns expect no fifth value
   if (user === null) return reply(200, { lantern: 'mal', ready: Boolean(id) });
   if (!/^[A-Za-z0-9_-]{2,20}$/.test(user)) return reply(400, { error: 'That is not a MyAnimeList name' });
   if (!id) return reply(503, { error: 'MAL_CLIENT_ID is not set' });
@@ -26,7 +27,7 @@ module.exports = async (req, res) => {
       if (!r.ok) return reply([400, 401, 403, 404, 429].includes(r.status) ? r.status : 502, { error: 'MyAnimeList answered ' + r.status });
       const page = await r.json();
       for (const { node, list_status: s } of page.data || []) {
-        if (node && s) entries.push([node.id, s.status, s.score || 0, s.num_episodes_watched || s.num_watched_episodes || 0]);
+        if (node && s) entries.push([node.id, s.status, s.score || 0, s.num_episodes_watched || s.num_watched_episodes || 0].concat(dates ? [s.finish_date || ''] : []));
       }
       url = page.paging && page.paging.next;
       if (url && !url.startsWith(BASE)) url = null;

@@ -1,8 +1,22 @@
 # Lantern
 
-A remote-friendly anime browser for Kodi 20 or later: 48 categories you can mix, seven views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions.
+One place for everything anime: find what to watch next, keep a record of what you have watched, and get to it in one press. Made for the TV remote, for Kodi 20 or later.
 
-Title information and artwork come from AniList. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in any add-on you have installed.
+![Home, with Continue watching and New episodes](docs/home.jpg)
+
+*Drawn with placeholder artwork. The real thing shows each title's own.*
+
+## What it does
+
+**Finds your next anime.** For you ranks titles you have not seen by what you watch, how you rated it, what other viewers think, and what fans of your favourites suggest, and says why each one is there. Home adds the next seasons of shows you finished. There are also 48 categories you can mix, one panel for every filter, and a search that understands nicknames, typos and descriptions such as "sad romance movie" or "like Death Note".
+
+**Keeps your watch history in one place.** Lantern reads your AniList, MyAnimeList and Kitsu lists into one history. It notes the episodes you play in any Kodi add-on, asks what you watched when you come back from a streaming app, and can update AniList and MyAnimeList for you.
+
+**Gets you watching quickly.** Continue watching plays the next episode. Watch opens the title in the add-on or streaming app that worked for that show last time, or lets you choose from everything you have installed. Back returns you to Lantern where you were.
+
+Title information and artwork come from AniList. Lantern does not supply video. Titles open from your own Kodi library, in the streaming app that carries them, or in an add-on you have installed.
+
+See [what has changed](CHANGELOG.md) in each version.
 
 ## Install
 
@@ -34,6 +48,16 @@ For you ranks titles you have not seen: 50% how well the genres and themes fit w
 The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
 
 Pressing Back in the add-on returns to Lantern, on the same page and title. Streaming apps open over Lantern, so it is still there when they close.
+
+## Episodes, and the rows on Home
+
+While something plays in any Kodi add-on, Lantern works out which title and episode it is, and notes it once 85% has been seen. Home then opens with Continue watching, New episodes and Next seasons you have not seen, above Trending. Pressing OK in Continue watching opens the add-on's own episode list and plays the next one. When a name could be more than one title, nothing is noted. Hold OK there to correct the number, or to take a title off the row. Settings has a switch for all of this, and it is kept on the device.
+
+Watch goes straight to the add-on or app that worked for that show last time. Watch elsewhere, on the title's page or when holding OK, picks another one.
+
+Crunchyroll, HIDIVE and other streaming apps do not tell Kodi what was watched in them. Lantern asks when you come back, and one press notes it.
+
+After signing in, episodes go to AniList and MyAnimeList too. Lantern looks at the list first and only ever moves it forward. Adult titles are never sent.
 
 ## Filters
 

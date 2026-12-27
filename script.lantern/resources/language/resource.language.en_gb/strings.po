@@ -84,11 +84,11 @@ msgid "Shows a QR code. Scan it to fill in these names on your phone, on the sam
 msgstr ""
 
 msgctxt "#32020"
-msgid "Send Mark as watched to my accounts"
+msgid "Update my accounts"
 msgstr ""
 
 msgctxt "#32021"
-msgid "Updates AniList and MyAnimeList when you mark a title as watched. Only for accounts you signed in to. Adult titles are never sent."
+msgid "Updates AniList and MyAnimeList with the titles and episodes you watch. Only for accounts you signed in to. Adult titles are never sent."
 msgstr ""
 
 msgctxt "#32022"
@@ -129,4 +129,12 @@ msgstr ""
 
 msgctxt "#32031"
 msgid "Wide cards"
+msgstr ""
+
+msgctxt "#32032"
+msgid "Keep track of episodes"
+msgstr ""
+
+msgctxt "#32033"
+msgid "Notes which episodes you play in any add-on, for Continue watching. Kept on this device."
 msgstr ""

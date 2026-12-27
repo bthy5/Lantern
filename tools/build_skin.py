@@ -71,7 +71,23 @@ def nav(**k):
 
 
 def to_content(d, ids):
-    return ''.join('<on%s condition="Control.IsVisible(%d)">%d</on%s>' % (d, i, i, d) for i in ids)
+    """To whichever of these is on screen. With rows on Home, the first row comes before the posters."""
+    return ''.join('<on%s condition="Control.IsVisible(%d)%s">%d</on%s>' % (d, i, ' + !Control.IsVisible(61)' if i == 52 else '', i, d) for i in ids)
+
+
+def first_of(d, ids, last):
+    """To the first of these that is on screen, else to last. Only one condition holds at a time."""
+    out, before = '', ''
+    for i in ids:
+        out += '<on%s condition="%sControl.IsVisible(%d)">%d</on%s>' % (d, before, i, i, d)
+        before += '!Control.IsVisible(%d) + ' % i
+    return out + '<on%s condition="%s">%d</on%s>' % (d, before[:-3], last, d)
+
+
+def when(cond, dy=None, ms=220):
+    """Moves by dy while cond holds, or fades out without one."""
+    what = 'effect="fade" start="100" end="0"' if dy is None else 'effect="slide" end="0,%d" tween="cubic" easing="out"' % dy
+    return '<animation %s time="%d" condition="%s">Conditional</animation>' % (what, ms, cond)
 
 
 def slide(dx, dy=0, ms=200, on='WindowOpen'):
@@ -116,6 +132,7 @@ def card(cw, ch, focus, cid, pad=16):
     s += label(x + 18, y + ch - 86, cw - 36, 40, '$INFO[ListItem.Label]', 'font13', TEXT, vis=empty('more'), scroll=focus, bold=True)
     s += label(x + 18, y + ch - 46, cw - 36, 34, LP('meta'), 'font10', SOFT, vis=both(empty('more'), empty('badge')))
     s += label(x + 18, y + ch - 46, cw - 36, 34, LP('badge'), 'font10', GLOW, vis=full('badge'), bold=True)
+    s += img(x + 18, y + ch - 13, cw - 36, 5, 'white.png', '48FFFFFF', vis=full('bar')) + img(x + 18, y + ch - 13, cw - 36, 5, LP('bar'), GLOW, vis=full('bar'))
     return s + img(x + cw - 50, y + 8, 42, 42, 'disc.png', 'E610191C', vis=full('mark')) + img(x + cw - 42, y + 16, 26, 26, LP('mark'), GLOW, vis=full('mark'))
 
 
@@ -152,7 +169,7 @@ def view(v):
     return 'String.IsEqual(Window.Property(view),%s)' % v
 
 
-VIEWS = (50, 51, 52, 53, 54, 55, 56)     # grid, list, showcase, large, small, details, cards
+VIEWS = (61, 50, 51, 52, 53, 54, 55, 56)     # grid, list, showcase, large, small, details, cards
 
 # ---------------- main window ----------------
 c = img(0, 0, 1920, 1080, 'white.png', BG)
@@ -161,7 +178,11 @@ for cid, v in ((50, 'grid'), (51, 'list'), (53, 'large'), (54, 'small'), (55, 'd
     c += img(270, 0, 1650, 1080, '$INFO[Container(%d).ListItem.Art(ambient)]' % cid, '28FFFFFF', aspect='scale', vis=view(v), bg=True, fade=350)
 c += img(270, 0, 1650, 1080, 'vignette.png', BG)
 SC = view('showcase')
-c += img(620, 0, 1300, 700, '$INFO[Container(52).ListItem.Art(backdrop)]', aspect='scale', vis=SC, bg=True, fade=250)
+ROW = {61: full('row1', False), 62: full('row2', False), 63: full('row3', False)}
+# whose story is told at the top: the title in focus, or the first row's while the focus is elsewhere
+HERO = {61: both(SC, ROW[61], '!' + has(62), '!' + has(63), '!' + has(52)), 62: both(SC, has(62)), 63: both(SC, has(63)), 52: both(SC, '[%s | %s]' % (has(52), empty('row1', False)))}
+for cid, v in HERO.items():
+    c += img(620, 0, 1300, 700, '$INFO[Container(%d).ListItem.Art(backdrop)]' % cid, aspect='scale', vis=v, bg=True, fade=250)
 c += img(620, 0, 800, 700, 'fadeleft.png', BG, vis=SC)
 c += img(620, 240, 1300, 462, 'fadeup.png', BG, vis=SC)
 c += img(620, 0, 1300, 240, 'fadedown.png', BG, vis=SC)
@@ -229,8 +250,22 @@ for cid, x, w, v in ((51, 1150, 740, 'list'), (55, 1256, 634, 'details')):
     c += img(x, TOP + 14, w, 240, 'round.png', PANEL, 20, vis=view(v))
     c += img(x, TOP + 14, w, 240, '$INFO[Container(%d).ListItem.Art(backdrop)]' % cid, diffuse='widemask.png', aspect='scale', vis=view(v), bg=True, fade=250)
     c += info(cid, x + 4, TOP + 278, w - 8, 13, view(v), 'font37')
-c += info(52, 320, 214, 860, 8, SC)
-c += container('list', 52, 304, 662, 1604, 400, 228, 396, poster(196, 294, 0, 52), poster(196, 294, 1, 52), to(52), SC, 'horizontal')
+c += info(52, 320, 214, 860, 8, both(SC, empty('row1', False))) + info(52, 320, 214, 860, 6, both(SC, ROW[61], has(52)))
+for cid in (61, 62, 63):
+    c += info(cid, 320, 214, 860, 6, HERO[cid])
+# Home: the person's own rows, then the posters. The row in focus moves up under the story
+PITCH, WIDE = 290, lambda f, cid: card(368, 206, f, cid)
+count = lambda *n: '[%s]' % ' | '.join('String.IsEqual(Window.Property(rows),%d)' % i for i in n)
+PAST = {61: '[%s | %s | [%s + %s]]' % (has(62), has(63), has(52), ROW[61]), 62: '[%s | [%s + %s]]' % (has(63), has(52), ROW[62]), 63: '[%s + %s]' % (has(52), ROW[63])}
+rows_ = ''
+for n, cid in enumerate((61, 62, 63)):
+    ways = nav(left=9000, right=cid, up=(73, 61, 62)[n]) + (first_of('down', (cid + 1,), 52) if cid < 63 else nav(down=52))
+    rows_ += group(label(320, 604 + n * PITCH, 1200, 40, P('row%d' % (n + 1)), 'font13', TEXT, vis=both(SC, ROW[cid]), bold=True) +
+                   container('list', cid, 304, 640 + n * PITCH, 1604, 244, 400, 238, WIDE(0, cid), WIDE(1, cid), ways, both(SC, ROW[cid]), 'horizontal'), when(PAST[cid], ms=140))
+rows_ += group(label(320, 618, 1200, 40, 'Trending', 'font13', TEXT, vis=both(SC, ROW[61]), bold=True) +
+               container('list', 52, 304, 662, 1604, 400, 228, 396, poster(196, 294, 0, 52), poster(196, 294, 1, 52),
+                         nav(left=9000, right=52, down=52) + first_of('up', (63, 62, 61), 73), SC, 'horizontal'), ''.join(when(count(n), n * PITCH, 0) for n in (1, 2, 3)))
+c += group(rows_, ''.join(when(PAST[cid], -PITCH) for cid in (61, 62, 63)))
 
 
 def tile(focus):
@@ -396,6 +431,10 @@ def ring(size, r, width, name, s=4):
 
 
 ring(54, 27, 2, 'pillring.png')
+for n_ in range(1, 21):     # how much of a show has been seen
+    bar_ = Image.new('L', (200, 5), 0)
+    bar_.paste(255, (0, 0, n_ * 10, 5))
+    save(bar_, 'bar-%d.png' % n_)
 
 
 def halo(size=120, inset=20, r=16):

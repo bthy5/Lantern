@@ -6,7 +6,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true', 'view': '0'}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true', 'track': 'true', 'view': '0'}
 PICK = {}
 CMDS, DIALOG, SHOWN, SENT, HEAD, ROWS = [], [], [], [], [], []
 
@@ -46,9 +46,10 @@ class Dlg:
     def select(s, h, o, preselect=0, useDetails=False):
         SHOWN[:] = [getattr(x, 'label', x) for x in o]; return DIALOG.pop(0)
     def multiselect(s, h, o, preselect=()): return DIALOG.pop(0)
+    def numeric(s, t, h, d=''): return str(DIALOG.pop(0))
     def ok(s, h, m): CMDS.append(('ok', h, m))
     def notification(s, *a):
-        assert re.search('My list|Saved to|could not be updated|Sign in to', a[1]), a
+        assert re.search('My list|Saved to|seen$|^Finished|could not be updated|Sign in to', a[1]), a
         CMDS.append(a)
 def choose(heading, rows, pos=0, sub='', poster='', handler=None):
     """Stands in for a pop-out menu. With a handler, presses until -1."""
@@ -178,8 +179,20 @@ def draw(win, focus, path, items=None, under=None):
             if not it: return ''
             return it.label if f == 'Label' else it.art.get(x_, '') if f == 'Art' else it.p.get(x_, '')
         return re.sub(r'\$INFO\[(.*?)\]', one, s or '')
+    def parts(s, by):
+        out, depth, cur = [], 0, ''
+        for w in re.split(r'( \+ | \| )', s):
+            if depth == 0 and w == by: out.append(cur); cur = ''; continue
+            cur += w; depth += w.count('[') - w.count(']') - (len(re.findall(r'\$INFO\[', w)) * 0)
+        return out + [cur]
     def cond(s, li):
-        for t in s.split(' + '):
+        s = s.strip()
+        if len(parts(s, ' | ')) > 1: return any(cond(p, li) for p in parts(s, ' | '))
+        if len(parts(s, ' + ')) == 1 and s.startswith('['): return cond(s[1:-1], li)
+        for t in parts(s, ' + '):
+            if t.startswith('['):
+                if not cond(t, li): return False
+                continue
             neg = t.startswith('!'); t = t.lstrip('!')
             f, arg = re.match(r'([\w.]+)\((.*)\)$', t).groups()
             if f == 'Control.HasFocus': r = int(arg) == focus
@@ -194,6 +207,12 @@ def draw(win, focus, path, items=None, under=None):
         if e.findtext('visible') and not cond(e.findtext('visible'), li): return
         x0, y0, w, h, k = ox + n(e, 'left'), oy + n(e, 'top'), n(e, 'width'), n(e, 'height'), e.get('type')
         if k == 'group':
+            gone = False
+            for a_ in e.findall('animation'):
+                if a_.text == 'Conditional' and cond(a_.get('condition'), li):
+                    if a_.get('effect') == 'fade': gone = True
+                    else: y0 += int(a_.get('end').split(',')[1])
+            if gone: return
             for c in e.findall('control'): ctl(c, x0, y0, li, clip)
         elif k == 'image':
             t = e.find('texture'); src = val(t.text, li)

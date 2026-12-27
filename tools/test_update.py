@@ -39,6 +39,10 @@ assert not update.run(St())                                       # and is then 
 S.update(v=NOW, installs=False); st = St()
 assert not update.run(st, wait=.3) and notes                      # Kodi refused: open anyway
 n = len(H.CMDS); assert not update.run(st, wait=.3) and len(H.CMDS) == n   # and no nagging
+for wait_, times in ((601, 2), (3601, 3), (6 * 3600 + 1, 4), (6 * 3600 + 1, 5)):      # tries again, less and less often
+    st.d['update']['at'] -= wait_ - 60; n = len(H.CMDS); assert not update.run(st, wait=.1) and len(H.CMDS) == n
+    st.d['update']['at'] -= 60; assert not update.run(st, wait=.1) and len(H.CMDS) == n + 1 and st.d['update']['times'] == times
+assert 'try again' in notes[-1][1]
 S['repo'] = False; assert not update.run(St()) and H.CMDS[-1][0] == 'ok'
 S.update(repo=True, feed=None); assert not update.run(St())     # offline
 S['feed'] = '<html>nope'; assert not update.run(St())

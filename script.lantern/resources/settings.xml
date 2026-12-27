@@ -12,5 +12,6 @@
 <setting id="mal" type="string" label="32012" help="32013"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32012</heading></control></setting>
 <setting id="malkey" type="string" label="32014" help="32015"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32014</heading></control></setting>
 <setting id="kitsu" type="string" label="32016" help="32017"><level>0</level><default></default><constraints><allowempty>true</allowempty></constraints><control type="edit" format="string"><heading>32016</heading></control></setting>
+<setting id="track" type="boolean" label="32032" help="32033"><level>0</level><default>true</default><control type="toggle"/></setting>
 <setting id="report" type="boolean" label="32020" help="32021"><level>0</level><default>true</default><control type="toggle"/></setting>
 </group></category></section></settings>

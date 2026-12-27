@@ -153,9 +153,17 @@ class Api:
 
     def anilist_all(self, user, token=''):
         q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,sort:UPDATED_TIME_DESC){
-        lists{isCustomList entries{progress status score(format:POINT_100) media{isAdult %s}}}}}''' % CARD
+        lists{isCustomList entries{progress status score(format:POINT_100) completedAt{year month} media{isAdult %s}}}}}''' % CARD
         data = (self._post(q, {'u': user}, token) if token else self.gql(q, {'u': user}, 900))['MediaListCollection']
         return [e for l in data['lists'] if not l.get('isCustomList') for e in l['entries']]
+
+    def sequels(self, ids):
+        """{id: the ids that come right after it}."""
+        q, out = '''query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME){id relations{edges{relationType node{id type}}}}}}''', {}
+        for n in range(0, len(ids), 50):
+            for m in self.gql(q, {'ids': ids[n:n + 50]}, 2 * 86400)['Page']['media']:
+                out[m['id']] = [e['node']['id'] for e in m['relations']['edges'] if e['relationType'] == 'SEQUEL' and e['node']['type'] == 'ANIME']
+        return out
 
     def suggested_by_fans(self, media):
         """Titles that viewers of these recommend: (list of media, {id: weight})."""

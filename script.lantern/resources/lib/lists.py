@@ -24,7 +24,6 @@ FRESH = 3600
 KITSU = 'https://kitsu.app/api/edge/'
 MAL = 'https://api.myanimelist.net/v2/'
 
-
 HELPER = 'https://raw.githubusercontent.com/bthy5/Lantern/main/helper-address.txt'
 
 
@@ -64,8 +63,12 @@ def pages(url, base, headers, following, limit=60):
             return
 
 
-def entry(status, score=0, progress=0):
-    return {'status': status, 'score': int(score or 0), 'progress': int(progress or 0)}
+def entry(status, score=0, progress=0, when=''):
+    """when: the month it was finished, as '2026-03', if the service says."""
+    e = {'status': status, 'score': int(score or 0), 'progress': int(progress or 0)}
+    if re.match(r'(19|20)\d\d-(0[1-9]|1[0-2])', when or ''):
+        e['when'] = when[:7]
+    return e
 
 
 # ----- each reader returns {(kind of id, id): entry} and any title details that came along -----
@@ -73,9 +76,9 @@ def read_anilist(api, name, key=''):
     names = {'COMPLETED': DONE, 'REPEATING': DONE, 'CURRENT': NOW, 'PAUSED': PAUSED, 'DROPPED': DROPPED, 'PLANNING': PLANNED}
     out, cards = {}, {}
     for e in api.anilist_all(name, key):
-        m = e['media']
+        m, at = e['media'], e.get('completedAt') or {}
         if not m.get('isAdult') and e.get('status') in names:
-            out['anilist', m['id']] = entry(names[e['status']], e.get('score'), e.get('progress'))
+            out['anilist', m['id']] = entry(names[e['status']], e.get('score'), e.get('progress'), '%s-%02d' % (at['year'], at['month']) if at.get('year') and at.get('month') else '')
             cards[m['id']] = m
     return out, cards
 
@@ -87,8 +90,8 @@ def read_mal(api, name, key=''):
         raise api_mod.ApiError('reading it by name is not available right now. Choose Connect accounts to send your list as a file instead.')
     names = {'completed': DONE, 'watching': NOW, 'on_hold': PAUSED, 'dropped': DROPPED, 'plan_to_watch': PLANNED}
     if key.startswith('https://'):
-        got = get_json(key + '/api/mal?' + urllib.parse.urlencode({'user': name}))
-        return {('mal', int(i)): entry(names[s], score * 10, seen) for i, s, score, seen in got['entries'] if s in names}, {}
+        got = get_json(key + '/api/mal?' + urllib.parse.urlencode({'user': name, 'dates': 1}))
+        return {('mal', int(x[0])): entry(names[x[1]], x[2] * 10, x[3], x[4] if len(x) > 4 else '') for x in got['entries'] if x[1] in names}, {}
     signed = key.startswith('Bearer ')
     url = MAL + 'users/%s/animelist?fields=list_status&limit=500' % ('@me' if signed else urllib.parse.quote(name, safe=''))
     out = {}
@@ -96,7 +99,7 @@ def read_mal(api, name, key=''):
         for x in page.get('data') or []:
             s = x.get('list_status') or {}
             if s.get('status') in names:
-                out['mal', x['node']['id']] = entry(names[s['status']], (s.get('score') or 0) * 10, s.get('num_episodes_watched') or s.get('num_watched_episodes'))
+                out['mal', x['node']['id']] = entry(names[s['status']], (s.get('score') or 0) * 10, s.get('num_episodes_watched') or s.get('num_watched_episodes'), s.get('finish_date'))
     return out, {}
 
 
@@ -130,7 +133,7 @@ def read_kitsu(api, name, key=''):
             key = ('anilist', ids['anilist/anime']) if 'anilist/anime' in ids else \
                 ('mal', ids['myanimelist/anime']) if 'myanimelist/anime' in ids else None
             if key:
-                out[key] = entry(names[a['status']], (a.get('ratingTwenty') or 0) * 5, a.get('progress'))
+                out[key] = entry(names[a['status']], (a.get('ratingTwenty') or 0) * 5, a.get('progress'), a.get('finishedAt'))
     return out, {}
 
 
@@ -150,7 +153,7 @@ def parse_mal_export(data):
     for x in root.findall('anime'):
         status = names.get((x.findtext('my_status') or '').strip().lower())
         if status and whole(x, 'series_animedb_id'):
-            out[whole(x, 'series_animedb_id')] = entry(status, whole(x, 'my_score') * 10, whole(x, 'my_watched_episodes'))
+            out[whole(x, 'series_animedb_id')] = entry(status, whole(x, 'my_score') * 10, whole(x, 'my_watched_episodes'), x.findtext('my_finish_date'))
     if not out:
         raise ValueError('There is no anime list in that file. Choose Anime List when you export.')
     return out
@@ -168,7 +171,8 @@ def merge(a, b):
     if not a or not b:
         return a or b
     best = a if RANK[a['status']] >= RANK[b['status']] else b
-    return {'status': best['status'], 'score': a['score'] or b['score'], 'progress': max(a['progress'], b['progress'])}
+    when = a.get('when') or b.get('when')
+    return dict({'status': best['status'], 'score': a['score'] or b['score'], 'progress': max(a['progress'], b['progress'])}, **({'when': when} if when else {}))
 
 
 class History:
@@ -227,16 +231,29 @@ class History:
                         by_mal[m['idMal']] = m['id']
         return {(k, i): i if k == 'anilist' else by_mal[i] for k, i in keys if (str(i) in cards if k == 'anilist' else i in by_mal)}
 
-    def all(self, marked=None):
-        """[(media, entry)], newest marks first. marked: titles marked as watched inside Lantern."""
+    def all(self, marked=None, eps=None):
+        """[(media, entry)], newest marks first. marked: titles marked as watched inside Lantern.
+        eps: episodes Lantern saw being played."""
         out, cards = {}, dict(self.d['cards'])
         for l in self.d['lists'].values():
             for i, e in l['entries'].items():
                 out[i] = merge(out.get(i), e)
+        for i, r in sorted((eps or {}).items(), key=lambda x: x[1].get('at') or 0):
+            m = r.get('media')
+            if not m or not r.get('seen') and not r.get('part') and not (i in out and r.get('said')):
+                continue
+            cards.setdefault(i, m)
+            whole = m.get('episodes') or (1 if m.get('format') == 'MOVIE' else 0)
+            mine_ = entry(DONE if whole and r['seen'] >= whole else NOW, 0, r['seen'], time.strftime('%Y-%m', time.localtime(r['at'])) if whole and r['seen'] >= whole and not r.get('said') else '')
+            old = out.pop(i, None)
+            if r.get('said') and old and old['status'] != DONE:      # the number the person gave counts
+                old = dict(old, progress=0)
+            out = dict([(i, merge(mine_, old))] + list(out.items()))       # the last one played first
         mine = {}
         for i, x in reversed(list((marked or {}).items())):
             cards[i] = x['media']
-            e = merge(entry(DONE, x.get('score')), out.pop(i, None))
+            at = x.get('at')
+            e = merge(entry(DONE, x.get('score'), 0, time.strftime('%Y-%m', time.localtime(at)) if at else ''), out.pop(i, None))
             mine[i] = dict(e, score=x.get('score') or e['score'])       # a rating given here wins
         mine.update(out)
         return [(cards[i], e) for i, e in mine.items() if i in cards]

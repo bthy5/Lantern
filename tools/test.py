@@ -2,6 +2,7 @@ import harness as H, time, os, sys, json
 from resources.lib import api, smart, ui
 api.Api._post = H.fake_post
 real_choose, ui.panels.choose = ui.panels.choose, H.choose
+real_back, ui.came_back = ui.came_back, lambda m, site: None
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
 ix = smart.Index(H.M)
 def top(q, n=3): return [m['title']['english'] for m in ix.search(q)[:n]]
@@ -124,8 +125,9 @@ assert visit([HOME], A.Trip((10000, '')), first=.3) is True        # the add-on 
 assert visit([HOME, (12005, '', 'video'), HOME], A.Trip((10000, ''), 'videodb://')) is True        # a trailer
 # holding OK on a title
 MENU_ = type('A', (), {'getId': lambda s: 117})()
+def fresh_start(): os.path.exists(H.DATA + '/progress.json') and os.remove(H.DATA + '/progress.json')       # no add-on has worked yet
 def hold(section, cid, *choices):
-    H.Win.script = None; w.alive = True; w.command = None; H.CMDS.clear(); H.SHOWN.clear(); w.store.d.pop('last_addon', None)
+    fresh_start(); H.Win.script = None; w.alive = True; w.command = None; H.CMDS.clear(); H.SHOWN.clear(); w.store.d.pop('last_addon', None)
     if section: click(9000, R[section])
     w.setFocusId(cid); H.DIALOG[:] = list(choices); w.onAction(MENU_); time.sleep(.2)
 hold('season', ui.VIEW_ID[w.view], -1); assert H.SHOWN == ['Watch', 'Add to my list', 'Mark as watched', 'Filter and sort', 'Change view'], H.SHOWN
@@ -146,9 +148,9 @@ def settings(*a): H.DIALOG[:] = list(a) + [-1]; click(9001, 0)
 settings(0, 7); assert H.SET['view'] == '3' and w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views'] and w.foc == 9000
 click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 4, 0); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
 click(9000, R['home']); settings(); assert w.view == 'showcase'        # nothing changed there: keep it
-settings(2, 5, 6, 7); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(2, 5, 6, 7)
+settings(2, 6, 7, 8); assert [H.SET[k] for k in ('spoilers', 'alerts', 'adult', 'updates')] == ['true', 'false', 'true', 'false'] and 'hidden' in w.getControl(52).items[0].p['plot']; settings(2, 6, 7, 8)
 settings(1); assert H.SET['titles'] == '1' and w.getControl(52).items[0].label == 'Sousou no Frieren'; settings(1)
-H.PICK['view'] = '4'; settings(8); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
+H.PICK['view'] = '4'; settings(9); H.PICK.clear(); assert w.view == 'large' and w.getControl(53).items          # Kodi's own settings window works too
 settings(0, 0); assert H.SET['view'] == '0' and w.view == 'showcase'
 w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
 # the pop-out menus themselves
@@ -161,7 +163,7 @@ click(9000, R['season']); w.setFocusId(ui.VIEW_ID[w.view]); w.getControl(ui.VIEW
 real('40-hold', 1, lambda: w.onAction(MENU_)); assert w.store.d['saved']; w.store.toggle(w.entry(w.items[0])[0])
 real('41-watch', 0, lambda: w.watch_now(H.M[4])); assert 'StartAndroid' in H.CMDS[-1]; w.alive, w.command = True, None
 real('42-view', 3, lambda: w.choose_view(True)); assert H.SET['view'] == '4'; H.SET['view'] = '0'
-real('43-settings', 5, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
+real('43-settings', 6, w.open_settings); assert H.SET['alerts'] == 'false'; H.SET['alerts'] = 'true'
 real('44-rate', 0, lambda: ui.rate(H.M[4], w.store)); assert w.store.d['watched']['5']['score'] == 95; w.store.mark(H.M[4], None)
 real('45-season', 2, lambda: click(73, w.chips.index('season'))); assert w.when == -1
 # watched titles: marked in the corner, and hidden when asked
@@ -178,7 +180,7 @@ LINKS = [{'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INF
               {'site': 'Twitter', 'url': 'https://x.example/', 'type': 'SOCIAL', 'language': None, 'isDisabled': False}]
 def site(*choices):
     def go(d): d.media = dict(d.media, externalLinks=LINKS); H.DIALOG[:] = list(choices); press(d, 'where')
-    H.Win.script = go; H.CMDS.clear(); w.command = None; w.alive = True; w.store.d.pop('last_addon', None); w.launch(H.M[1]); assert w.command is None; return next((c for c in H.CMDS if 'StartAndroid' in c), None)
+    fresh_start(); H.Win.script = go; H.CMDS.clear(); w.command = None; w.alive = True; w.store.d.pop('last_addon', None); w.launch(H.M[1]); assert w.command is None; return next((c for c in H.CMDS if 'StartAndroid' in c), None)
 assert site(0, 0) == 'StartAndroidActivity("","android.intent.action.VIEW","","https://title.example/")'
 assert site(0, 1) is None and H.CMDS == [('ok', 'Official site', 'https://title.example/')]
 site(-1); assert [x for x in H.SHOWN if 'fficial' in x or 'Twitter' in x] == ['Official site (Japanese)'], H.SHOWN
@@ -366,7 +368,7 @@ print(hist.problems); hist.refresh({}); assert not hist.all(); LS.get_json = rea
 hist.refresh({'mal': ('me', '')}); assert 'not available' in hist.problems[0]
 # MyAnimeList by name through the helper site
 def web(url, headers=None):
-    assert url == 'https://h.example/api/mal?user=me' and not headers; return {'entries': [[5006, 'completed', 9, 24], [5009, 'odd', 0, 0], [5010, 'watching', 0, 3]]}
+    assert url == 'https://h.example/api/mal?user=me&dates=1' and not headers; return {'entries': [[5006, 'completed', 9, 24, '2026-03-04'], [5009, 'odd', 0, 0], [5010, 'watching', 0, 3]]}
 LS.get_json = web; hist.refresh({'mal': ('me', 'https://h.example')}); assert {m['id']: (e['status'], e['score'], e['progress']) for m, e in hist.all()} == {7: ('done', 90, 24), 11: ('now', 0, 3)}, hist.problems
 LS.get_json = real
 class Net:
@@ -417,6 +419,7 @@ w.launch(H.M[1]); assert 'StartAndroidActivity' in H.CMDS[-1]; print(H.CMDS[-1])
 # any installed add-on
 assert H.SHOWN == ['Crunchyroll', 'Alpha', 'Vid script', 'Zed', 'Other add-ons'], H.SHOWN
 def pick(*choices):
+    fresh_start()
     def go(d): H.DIALOG[:] = list(choices); press(d, 'where')
     H.Win.script = go; H.CMDS.clear(); H.SENT.clear(); w.command = None; w.alive = True
     w.launch(H.M[1]); w.command(); return list(H.CMDS), list(H.SENT)
@@ -477,6 +480,118 @@ w.index = smart.Index(); w.load_index(); assert not w.index.search('adult title'
 click(9000, R['home']); assert not any(smart.is_adult(w.entry(m)[0]) for m in w.items)
 def down(*a): raise api.ApiError("Can't reach AniList.")
 api.Api._post = down; w.api.cache = H.tempfile.mkdtemp(); click(9000, R['home']); assert 'reach' in w.getProperty('message')
+# episodes: what is out, what is next
+api.Api._post = H.fake_post
+from resources.lib import progress as PR, track as TR, home as HO
+N0 = 1.8e9; W_ = PR.WEEK; airing = lambda ep, at, **k: dict(H.M[0], status='RELEASING', episodes=28, nextAiringEpisode={'episode': ep, 'airingAt': N0 + at}, **k)
+assert [PR.aired(m, N0) for m in (H.M[0], airing(9, 100), airing(9, -100), airing(9, -2 * W_ - 5), airing(28, -9 * W_), dict(H.M[0], status='NOT_YET_RELEASED'))] == [28, 8, 9, 11, 28, 0]
+assert PR.last_aired(airing(9, 100), N0) == N0 + 100 - W_ and PR.last_aired(airing(9, -100), N0) == N0 - 100 and PR.last_aired(H.M[0]) == 0
+assert [TR.number(t) for t in ('S01E05 Name', '1x07', 'Episode 12: The end', 'Ep. 3', '[B]4. Hello[/B]', '86 - x', 'Eighty', 'E9', 'The 3 of us')] == [5, 7, 12, 3, 4, 86, 0, 9, 0]
+ME = H.tempfile.mkdtemp() + '/'; P_ = PR.Progress(ME)
+assert P_.record(H.M[0], 3, 'plugin.video.alpha', 'plugin://a/f', N0) == (True, False) and P_.record(H.M[0], 2, now=N0 + 1) == (False, False) and P_.get(H.M[0])['seen'] == 3
+P_.partly(H.M[0], 4, 11.6, 'plugin.video.alpha', 'plugin://a/f', N0 + 2); assert PR.after(P_.get(H.M[0]), 3) == 4 and P_.get(H.M[0])['part'] == {'ep': 4, 'left': 12}
+assert P_.record(H.M[0], 28, now=N0) == (True, True) and P_.asked()['id'] == 1 and P_.asked() is None and sum(P_.d['log'][time.strftime('%Y-%m', time.localtime(N0))].values()) == 3
+P_.set_way(H.M[1], addon='plugin.video.alpha'); assert PR.Progress(ME).way(H.M[2]) == {'addon': 'plugin.video.alpha'} and not P_.way(H.M[4])          # the next season too
+# recognising what plays
+pool_ = lambda: H.M; inf = lambda **k: dict({'show': '', 'season': '', 'episode': '', 'title': '', 'length': 24}, **k)
+def who(sent=None, **k): h = TR.who(inf(**k), sent, pool_); return h and (h[0]['id'], h[1])
+assert who(show='Attack on Titan', season='1', episode='5') == (2, 5) and who(show='Attack on Titan', season='2', episode='5') == (3, 5) and who(show='Shingeki no Kyojin 2', season='1', episode='5') == (3, 5)
+assert who(show='Attack on Titan', season='1', episode='26') is None and who(show='Something else', episode='1') is None and who(show='Attack on Titan', episode='5', length=3) is None
+assert who(H.M[2], show='Attack on Titan', season='1', episode='5') == (2, 5) and who(H.M[2], show='Attack on Titan', episode='5') == (3, 5)       # season 1 chosen after all; no season said
+assert who(H.M[3], title='Episode 7') == (4, 7) and who(H.M[3], title='The wall') is None and who(H.M[3], title='The wall', label='7. The wall') == (4, 7) and who(H.M[3], show='Overlord', season='1', episode='2') == (8, 2)
+assert who(H.M[14], title='Koe no Katachi', length=110) == (15, 1) and who(title='A Silent Voice', length=110) == (15, 1) and who(title='A Silent Voice', length=24) is None and who(title='Some film', length=110) is None
+fin = dict(H.M[1], id=77, episodes=16, title={'english': 'Attack on Titan Final Season', 'romaji': None, 'native': None}); assert TR.who(inf(show='Attack on Titan', season='4', episode='3'), fin, pool_)[0]['id'] == 77
+# the tracker, over a whole evening
+props_ = {}; old_p = H.Win.getProperty, H.Win.setProperty, H.Win.clearProperty
+def tv(steps, mark_=lambda *a: told_.append(a[1:])):
+    st = {}; tr = TR.Tracker(lambda: ME, pool_, mark_)
+    class Pl: getTime = lambda s: st['pos']; getTotalTime = lambda s: st['len']; getPlayingFile = lambda s: st['file']
+    old = H.x.getInfoLabel, H.x.getCondVisibility, H.g.getCurrentWindowId, getattr(H.x, 'Player', None)
+    H.x.getInfoLabel, H.x.getCondVisibility, H.g.getCurrentWindowId, H.x.Player = lambda k: st.get(k, ''), lambda c: c == 'Player.HasVideo' and 'pos' in st, lambda: 10025, Pl
+    H.Win.getProperty, H.Win.setProperty, H.Win.clearProperty = lambda s, k: props_.get(k, ''), lambda s, k, v: props_.__setitem__(k, v), lambda s, k: props_.pop(k, None)
+    try:
+        for n, s_ in enumerate(steps): st.clear(); st.update(s_); tr.tick(N0 + n * 2)
+    finally: H.x.getInfoLabel, H.x.getCondVisibility, H.g.getCurrentWindowId, H.x.Player = old; H.Win.getProperty, H.Win.setProperty, H.Win.clearProperty = old_p
+told_ = []; os.remove(ME + 'progress.json'); LIST = {'Container.FolderPath': 'plugin://z/season', 'Container.PluginName': 'plugin.video.zed', 'ListItem.Label': 'Ep 5', 'ListItem.Episode': '5'}
+play = lambda pos, file='http://x/5', n=1440, **k: dict({'pos': pos, 'len': n, 'file': file}, **{'VideoPlayer.' + a: b for a, b in k.items()})
+S5 = dict(TVShowTitle='Frieren: Beyond Journey\u2019s End', Season='1', Episode='5')
+tv([LIST, play(5), play(30, **S5), play(1300, **S5), play(1400, **S5), LIST]); r_ = PR.Progress(ME).d; assert told_ == [(5, False)] and r_['eps']['1']['seen'] == 5 and r_['eps']['1']['folder'] == 'plugin://z/season' and r_['eps']['1']['addon'] == 'plugin.video.zed', (told_, r_)
+assert PR.Progress(ME).way(H.M[0]) == {'addon': 'plugin.video.zed'}
+S6 = dict(S5, Episode='6'); tv([LIST, play(1300, 'http://x/6', **S6), play(10, 'http://x/7', **dict(S5, Episode='7')), play(700, 'http://x/7', **dict(S5, Episode='7')), LIST]); r_ = PR.Progress(ME).d['eps']['1']; assert r_['seen'] == 6 and r_['part'] == {'ep': 7, 'left': 12}, r_       # the add-on's own play next
+tv([play(100, 'http://t', 150, Title='Trailer'), LIST, play(1300, 'http://q', Title='News')]); assert PR.Progress(ME).d['eps'].keys() == {'1'}
+# add-ons that say nothing: the title Lantern sent, and the episode pressed in the list
+props_['lantern.sent'] = json.dumps({'media': H.M[4], 'addon': 'plugin.video.zed', 'ep': 0, 'at': N0}); tv([LIST, play(1300, 'http://k')]); assert PR.Progress(ME).d['eps']['5']['seen'] == 5
+tv([dict(LIST, **{'Container.PluginName': 'plugin.video.other'}), play(1300, 'http://k2')]); assert PR.Progress(ME).d['eps']['5']['seen'] == 5 and len(PR.Progress(ME).d['eps']) == 2       # something from another add-on
+props_['lantern.sent'] = json.dumps({'media': H.M[4], 'addon': 'plugin.video.zed', 'ep': 6, 'at': N0}); none_ = dict(LIST, **{'ListItem.Label': '..', 'ListItem.Episode': ''})
+tv([none_, play(1300, 'http://k3'), none_, play(1300, 'http://k4')]); assert PR.Progress(ME).d['eps']['5']['seen'] == 6          # started by Lantern, and only that one
+# Home's rows
+E_ = LS.entry; sv = {'9': airing(4, 100, id=9)}
+rows_ = lambda ent, eps={}, saved={}, **k: {a: [(m['id'], b, c) for m, b, c in v] for a, v in HO.Home(k.get('at', H.tempfile.mkdtemp())).rows(ent, eps, saved, now=N0).items()}
+got_ = rows_([(H.M[0], E_('now', 0, 7)), (H.M[1], E_('now', 0, 3)), (airing(6, 100, id=40), E_('now', 0, 4)), (airing(6, 100, id=41), E_('now', 0, 5)), (airing(6, 100, id=42), E_('now', 0, 2)), (H.M[3], E_('done')), (H.M[14], E_('now'))],
+             {'2': {'at': 9, 'seen': 3, 'part': {'ep': 4, 'left': 12}}, '1': {'at': 5, 'seen': 7}}, sv)
+assert got_['continue'] == [(2, 'Episode 4  \u00b7  12 min left', 3 / 25), (1, 'Episode 8  \u00b7  7 of 28 seen', .25), (42, 'Episode 3  \u00b7  2 of 28 seen', 2 / 28), (15, 'Movie', 0)], got_
+assert sorted(got_['new']) == [(9, 'Episode 3 is out', 0), (40, 'Episode 5 is out', 0)] and not got_['sequels']      # 41 is up to date
+box2 = H.tempfile.mkdtemp(); ho = HO.Home(box2); assert ho.refresh(w.api, [(H.M[1], E_('done'))], {}) and [(m['id'], b) for m, b in ho.d['sequels']] == [(3, 'Season 2')] and 'Attack on Titan' in ho.d['sequels'][0][0]['why']
+assert not HO.Home(box2).refresh(w.api, [(H.M[1], E_('done'))], {}) and rows_([(H.M[1], E_('done'))], at=box2)['sequels'] == [(3, 'Season 2', 0)] and not rows_([(H.M[1], E_('done')), (H.M[2], E_('dropped'))], at=box2)['sequels']
+# playing the next one from the add-on's own list
+def nxt(rows, ep, folder='plugin://p/season', shown=True):
+    H.CMDS.clear(); st = {'at': ''}
+    def info(k):
+        m = H.re.match(r'Container\.ListItemAbsolute\((\d+)\)\.(.+)', k)
+        if m: x_ = ([('..', '', '', '')] + rows + [('',) * 4] * 600)[int(m[1])]; return {'Label': x_[0], 'FolderPath': x_[1], 'Episode': x_[2], 'Property(IsPlayable)': x_[3]}.get(m[2], '')
+        return {'Container.PluginName': 'p' if st['at'] and shown else '', 'Container.FolderPath': st['at'], 'Container.NumItems': str(len(rows))}.get(k, '')
+    def run(c): H.CMDS.append(c); st['at'] = folder
+    old = H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin; H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin = info, lambda c: False, run
+    try: return A.play_next({'id': 'p', 'content': 'video'}, folder, ep, wait=.6), H.CMDS[1:]
+    finally: H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin = old
+eps_ = [('%d. x' % n, 'plugin://p/e%d' % n, str(n) if n % 2 else '', 'true' if n < 100 else '') for n in range(1, 131)]
+assert nxt(eps_, 6) == (True, ['PlayMedia("plugin://p/e6")']) and nxt(eps_, 129) == (True, ['RunPlugin("plugin://p/e129")']) and nxt(eps_, 200) == (True, []) and nxt(eps_, 0) == (True, []) and nxt(eps_, 3, shown=False) == (None, [])
+# the same things on screen
+w.alive = True; w.store.d['watched'].clear(); w.store.d['saved'].clear(); w.store.save(); pp = PR.Progress(H.DATA); pp.d.clear(); pp.change(lambda d: d.clear() or d.update(eps={}, ways={}, log={})); h_ = H.DATA + '/home.json'; os.path.exists(h_) and os.remove(h_)
+w.store.d['views'].clear(); click(9000, R['home']); assert w.getProperty('rows') == '0' and w.foc == 52
+pp = PR.Progress(H.DATA); pp.record(H.M[4], 2, 'plugin.video.zed', 'plugin://plugin.video.zed/s'); pp.record(H.M[0], 7, 'plugin.video.zed', 'plugin://plugin.video.zed/f'); pp.partly(H.M[0], 8, 12, 'plugin.video.zed', 'plugin://plugin.video.zed/f'); w.store.mark(H.M[1], 90)
+soon = dict(H.M[18], status='RELEASING', episodes=24, nextAiringEpisode={'episode': 9, 'airingAt': time.time() + 86400}); w.store.d['saved']['19'] = soon; H.M[18] = soon
+click(9000, R['home']); time.sleep(.5); assert [k for k, _ in w.slots] == ['continue', 'new', 'sequels'] and w.foc == 61 and [i.label[:4] for i in w.getControl(61).items] == ['Frie', 'KONO'] and w.getControl(61).items[0].p['badge'] == 'Episode 8  \u00b7  12 min left', (w.slots, w.foc)
+assert w.getControl(62).items[0].p['badge'] == 'Episode 8 is out' and w.getControl(63).items[0].p['badge'] == 'Season 2' and w.getControl(61).items[0].p['bar'] == 'bar-5.png'
+for f_, n_ in ((61, '50-home-rows'), (62, '51-home-rows-2'), (52, '52-home-rows-end'), (73, '53-home-rows-chips')): shot(n_, f_)
+chip('sort', 2); assert w.getProperty('rows') == '3' and w.foc != 0
+def go_on(cid, pos): w.command = None; w.alive = True; w.setFocusId(cid); click(cid, pos); c_ = w.command; w.command, w.alive = None, True; return c_
+calls_ = []; real_next, real_send = A.play_next, A.send; A.play_next = lambda a, f, ep, trip=None: calls_.append((a['id'], f, ep)) or True; A.send = lambda a, *k: calls_.append((a['id'], k[0]))
+go_on(61, 0)(None); go_on(61, 1)(None); assert calls_ == [('plugin.video.zed', 'plugin://plugin.video.zed/f', 8), ('plugin.video.zed', 'plugin://plugin.video.zed/s', 3)], calls_
+A.play_next = lambda *a, **k: None; go_on(61, 1)(None); assert calls_[-1] == ('plugin.video.zed', H.M[4]['title']['english'])        # the list has moved: search again
+assert w.left['row'] == 'continue'
+def about(d): assert d.buttons[0] == 'where' and d.getControl(200).items[0].label == 'Episode 8' and 'other' in d.buttons and d.getProperty('state').startswith('You have seen 7 of 28'); H.draw(d, 200, OUT + '/54-title-next.jpg')
+H.Win.script = about; w.setFocusId(61); w.getControl(61).pos = 0; H.DIALOG[:] = [3]; w.onAction(MENU_); H.Win.script = None
+assert H.SHOWN == ['Play episode 8', 'Add to my list', 'Mark as watched', 'About this title', 'Watch elsewhere', 'Episodes seen', 'Remove from this row', 'Filter and sort'], H.SHOWN
+H.DIALOG[:] = [5, 9]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert w.getControl(61).items[0].p['badge'] == 'Episode 10  \u00b7  9 of 28 seen'; time.sleep(.1)
+H.DIALOG[:] = [5, 4]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert w.getControl(61).items[0].p['badge'].startswith('Episode 5 ')           # and back down
+H.DIALOG[:] = [6]; w.setFocusId(61); w.getControl(61).pos = 0; w.onAction(MENU_); assert [i.label[:4] for i in w.getControl(61).items] == ['KONO'] and w.foc == 61
+pp = PR.Progress(H.DATA); pp.set_way(H.M[6], addon='plugin.video.zed'); calls_.clear(); w.command = None; w.carry_on(H.M[6]); w.command(None); assert calls_ == [('plugin.video.zed', H.M[6]['title']['english'])]; w.alive, w.command = True, None
+pp.set_way(H.M[6], site='Crunchyroll'); H.CMDS.clear(); w.carry_on(H.M[6]); assert 'crunchyroll' in H.CMDS[-1] and w.command is None         # a streaming app picked before
+pp.set_way(H.M[6], addon='plugin.video.gone'); H.DIALOG[:] = [-1]; w.carry_on(H.M[6]); assert H.HEAD[1] == 'Watch with'          # uninstalled since: ask
+H.DIALOG[:] = [H.SHOWN.index('Crunchyroll')]; w.watch_now(H.M[6], other=True); assert PR.Progress(H.DATA).way(H.M[6]) == {'site': 'Crunchyroll'}
+w.store.d['views']['home'] = 'grid'; click(9000, R['home']); assert not w.slots and w.entry(w.items[0]) [0]['id'] == 5 and w.entry(w.items[0])[1].startswith('Episode 3') and len({w.entry(x)[0]['id'] for x in w.items}) == len(w.items); shot('55-home-grid', 50)
+assert callable(go_on(50, 0)); w.store.d['views'].clear(); w.store.save()
+pp.record(H.M[4], 10); w.store = ui.Store(); H.DIALOG[:] = [0]; w.how_was_it(); assert H.HEAD[1] == 'How was it?' and w.store.d['watched']['5']['score'] == 95 and not w.entry_of(H.M[4])['status'] != 'done'
+A.play_next, A.send = real_next, real_send; H.M[18] = dict(soon, status='FINISHED', episodes=12, nextAiringEpisode=None); w.store.d['watched'].clear(); w.store.d['saved'].clear(); w.store.save(); os.remove(H.DATA + '/progress.json'); os.remove(h_)
+# back from a streaming app: one press says what was watched
+def back(m, *a): H.DIALOG[:] = list(a); real_back(m, 'Crunchyroll'); return PR.Progress(H.DATA).get(m).get('seen')
+PR.Progress(H.DATA).record(H.M[4], 2, 'plugin.video.zed', 'plugin://z/s'); assert back(H.M[4], 1) == 4 and H.HEAD[1] == 'What did you watch in Crunchyroll?' and H.SHOWN[:2] == ['Episode 3', 'Up to episode 4'] and H.SHOWN[-1] == 'Nothing this time' and H.CMDS[-1][1] == 'Episode 4 seen'
+assert PR.Progress(H.DATA).get(H.M[4])['folder'] == 'plugin://z/s' and back(H.M[4], -1) == 4 == back(H.M[4], len(H.SHOWN) - 1) and back(H.M[4], len(H.SHOWN) - 2, 99) == 10 and H.CMDS[-1][1] == 'Finished'       # no further than there are episodes
+assert back(H.M[14], 0) == 1 and H.SHOWN == ['I watched it', 'Nothing this time']; os.remove(H.DATA + '/progress.json')
+# accounts only ever move forward with episodes
+AC.call = lambda url, data=None, token='', method=None, form=False: (log_.append((url, data, method)), {'my_list_status': have_} if 'fields=my' in url else {'data': {'Media': {'mediaListEntry': have_}}} if 'mediaListEntry' in str(data) else {})[1]
+def episode(seen, done=False, **have):
+    global have_; have_ = have or None; log_.clear(); a_ = AC.Accounts(ME); a_.d = {'signed': {'mal': {'access': 'M', 'name': 'x'}, 'anilist': {'access': 'A', 'name': 'x'}}, 'waiting': []}; a_.save()
+    a_.report_episode(H.M[4], seen, done); a_.flush(); assert not AC.Accounts(ME).d['waiting']; return [d for u, d, m in log_ if m == 'PATCH' or 'SaveMedia' in str(d)]
+log_ = []; a1, a2 = episode(3); assert a1 == {'status': 'watching', 'num_watched_episodes': 3} and a2['variables'] == {'id': 5, 'status': 'CURRENT', 'seen': 3}, (a1, a2)
+assert episode(10, True)[0]['status'] == 'completed' and episode(3, status='completed', num_episodes_watched=10, progress=10) == [] and episode(3, status='watching', num_episodes_watched=5, progress=5) == []
+AC.call = real_call
+# the background service
+import importlib.util; sp = importlib.util.spec_from_file_location('service', H.ROOT + '/service.py'); SV = importlib.util.module_from_spec(sp); sp.loader.exec_module(SV)
+H.SET['anilist'] = 'someone'; SV.prepare(H.DATA + '/', w.api); assert os.path.exists(H.DATA + '/foryou.json') and api.read_json(H.DATA + '/home.json')['cards']; H.SET['anilist'] = ''
+assert len(SV.pool()) >= 22; H.CMDS.clear(); SV.told(H.M[0], 3, False); assert H.CMDS[-1][1] == 'Episode 3 seen'
+for f_ in ('foryou.json', 'home.json', 'history.json'): os.path.exists(H.DATA + '/' + f_) and os.remove(H.DATA + '/' + f_)
 # the whole way round: Lantern, an add-on, and back to the same page and title
 api.Api._post = H.fake_post; ui.panels.choose = H.choose; H.SET['updates'] = 'false'; H.MENU[:] = []; seen_w = []
 real_where, A.where = A.where, lambda: (10000, ''); real_wait = A.Trip.wait; backs = [True, True, False]; A.Trip.wait = lambda s_, first=20: backs.pop(0)

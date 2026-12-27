@@ -1,4 +1,4 @@
-"""Signed-in AniList and MyAnimeList accounts, and sending them what was marked as watched. No Kodi imports.
+"""Signed-in AniList and MyAnimeList accounts, and sending them what was watched. No Kodi imports.
 
 The person signs in on the service's own page on their phone. Lantern never sees a password. The access it gets
 back is kept only in accounts.json on this device."""
@@ -20,6 +20,8 @@ LABEL = {'anilist': 'AniList', 'mal': 'MyAnimeList'}
 MAL = 'https://api.myanimelist.net/v2/'
 SAVE = '''mutation($id:Int,$status:MediaListStatus,$score:Int,$seen:Int){
 SaveMediaListEntry(mediaId:$id,status:$status,scoreRaw:$score,progress:$seen){id}}'''
+
+HAVE = 'query($id:Int){Media(id:$id){mediaListEntry{status progress}}}'
 
 
 class SignIn(Exception):
@@ -147,6 +149,18 @@ class Accounts:
                     self.d['waiting'].append({'service': service, 'id': int(mid), 'done': finished, 'score': int(score or 0), 'seen': int(seen)})
             self.save()
 
+    def report_episode(self, m, seen, done):
+        """Queues the number of episodes seen. It only ever moves a list forward."""
+        with self.lock:
+            self.load()
+            for service in self.d['signed']:
+                mid = m['id'] if service == 'anilist' else m.get('idMal')
+                same = [w for w in self.d['waiting'] if (w['service'], w['id']) == (service, mid)]
+                if mid and not any(w['done'] or w['seen'] >= seen for w in same):
+                    self.d['waiting'] = [w for w in self.d['waiting'] if w not in same]
+                    self.d['waiting'].append({'service': service, 'id': int(mid), 'done': bool(done), 'score': 0, 'seen': int(seen), 'careful': True})
+            self.save()
+
     def flush(self):
         """Sends what is waiting. Returns (services updated, problems). What could not be sent waits for next time."""
         with self.lock:
@@ -185,7 +199,22 @@ class Accounts:
         return bool(self.d['signed'].get(service, {}).get('ended'))
 
     @staticmethod
+    def ahead(w, token):
+        """Whether the list already has this many episodes, or the whole title."""
+        if w['service'] == 'anilist':
+            got = call(api_mod.URL, {'query': HAVE, 'variables': {'id': w['id']}}, token)
+            if got.get('errors') and not got.get('data'):
+                raise ValueError('AniList said no')
+            have = got['data']['Media'].get('mediaListEntry') or {}
+        else:
+            have = call(MAL + 'anime/%d?fields=my_list_status' % w['id'], token=token).get('my_list_status') or {}
+        return have.get('status') in ('COMPLETED', 'REPEATING', 'completed') or bool(have.get('is_rewatching')) or \
+            (have.get('progress') or have.get('num_episodes_watched') or 0) >= w['seen']
+
+    @staticmethod
     def send(w, token):
+        if w.get('careful') and Accounts.ahead(w, token):
+            return
         if w['service'] == 'anilist':
             v = {'id': w['id'], 'status': 'COMPLETED' if w['done'] else 'CURRENT'}
             if w['score']:

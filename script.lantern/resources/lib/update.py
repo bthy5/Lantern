@@ -5,7 +5,7 @@ import urllib.request
 
 FEED = 'https://raw.githubusercontent.com/bthy5/Lantern/main/repo/addons.xml'
 REPO = 'repository.lantern'
-RETRY = 86400       # if Kodi would not install a version, leave it alone for a day
+RETRY = (600, 3600, 6 * 3600)       # if Kodi would not install a version, try again this many seconds later, waiting longer each time
 
 
 def number(v):
@@ -34,9 +34,10 @@ def run(store, wait=60):
     if not new or not here or number(new) <= number(here):
         return False
     tried = store.d.get('update') or {}
-    if tried.get('version') == new and 0 <= time.time() - tried.get('at', 0) < RETRY:
+    times = tried.get('times', 1) if tried.get('version') == new else 0
+    if times and 0 <= time.time() - tried.get('at', 0) < RETRY[min(times, len(RETRY)) - 1]:
         return False
-    store.d['update'] = {'version': new, 'at': time.time()}
+    store.d['update'] = {'version': new, 'at': time.time(), 'times': times + 1}
     store.save()
     if not xbmc.getCondVisibility('System.HasAddon(%s)' % REPO):
         xbmcgui.Dialog().ok('Lantern %s is out' % new, 'To get updates automatically, install the Lantern repository from github.com/bthy5/Lantern')
@@ -56,5 +57,5 @@ def run(store, wait=60):
     finally:
         box.close()
     if not done and not mon.abortRequested():
-        xbmcgui.Dialog().notification('Lantern', 'The update did not finish. Opening the version you have.')
+        xbmcgui.Dialog().notification('Lantern', 'The update did not finish. It will try again in %s.' % ('10 minutes' if times == 0 else 'an hour' if times == 1 else 'a few hours'))
     return done
