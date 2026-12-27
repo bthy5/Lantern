@@ -7,13 +7,27 @@ import xbmcgui
 import xbmcvfs
 
 from resources.lib import api as api_mod
+from resources.lib import foryou
 
 
-def saved(folder):
+def saved(folder, what='saved'):
     try:
-        return api_mod.read_json(folder + 'store.json').get('saved', {})
+        return api_mod.read_json(folder + 'store.json').get(what, {})
     except (OSError, ValueError):
         return {}
+
+
+def log(text):
+    xbmc.log('[Lantern] ' + text, xbmc.LOGINFO)
+
+
+def prepare(folder, api):
+    """Has For you ready before the page is opened. Trouble here waits for the next round."""
+    try:
+        if foryou.prepare(folder, api, xbmcaddon.Addon().getSetting, saved(folder, 'watched'), log):
+            log('For you is ready')
+    except Exception as e:
+        log('For you: %s' % type(e).__name__)
 
 
 def main():
@@ -27,6 +41,7 @@ def main():
         try:
             if api.index_stale():
                 api.build_index(wait=mon.waitForAbort)
+            prepare(folder, api)
             now, mine = time.time(), saved(folder)
             if mine and xbmcaddon.Addon().getSetting('alerts') == 'true':
                 for s in api.calendar(int(now // 86400 * 86400), int(now // 86400 * 86400) + 2 * 86400):

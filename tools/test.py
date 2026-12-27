@@ -51,6 +51,14 @@ hold('mylist', ui.VIEW_ID['grid'], 1); time.sleep(.3); assert H.SHOWN[1] == 'Rem
 hold('season', cid_, 4); assert w.view == 'list' and w.foc == 51; hold(None, 51, 3); assert w.view == 'grid'
 hold(None, 9000, -1); assert H.SHOWN[0] == 'Showcase'           # in the menu: just the views, as before
 click(9000, R['search']); w.set_query('death note'); time.sleep(1.4); hold(None, 71, -1); assert H.SHOWN == ['Watch', 'Add to my list']
+# the view, in Settings
+w.alive = True; assert [n for _, n in ui.RAIL]== ['Home', 'For you', 'This season', 'Categories', 'Calendar', 'My list', 'Watched', 'Search']
+views_ = dict(w.store.d['views']); w.store.d['views'].clear()
+click(9000, R['season']); assert w.view == 'grid'; w.store.d['views']['mylist'] = 'showcase'
+H.PICK['view'] = '3'; click(9001, 0); assert w.view == 'list' == w.getProperty('view') and w.getControl(51).items and not w.store.d['views']
+click(9000, R['home']); assert w.view == 'list'; hold(None, 51, 2); assert w.view == 'showcase'; click(9000, R['season']); assert w.view == 'list'        # holding OK changes one page
+click(9000, R['home']); H.PICK.clear(); click(9001, 0); assert w.view == 'showcase'        # nothing changed there: keep it
+assert w.foc == 9000; H.SET['view'] = '0'; w.store.d['views'] = views_; w.getControl(9000).pos = 0; shot('11-menu', 9000); shot('12-settings', 9001)
 # official sites
 LINKS = [{'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INFO', 'language': 'Japanese', 'isDisabled': False},
               {'site': 'Official Site', 'url': 'https://gone.example/', 'type': 'INFO', 'language': None, 'isDisabled': True},
@@ -199,6 +207,30 @@ C_ = dict(H.M[17], id=703, averageScore=92, title={'english': 'Ball game', 'roma
 r = LS.recommend([(H.M[4], LS.entry('done', 95)), (H.M[5], LS.entry('done', 90))], [A_, B_, C_] + H.M); r = [m['id'] for m, _ in r]
 assert r.index(702) < r.index(701) and r.index(702) < r.index(703) if 703 in r else r.index(702) < r.index(701)
 assert LS.recommend([], H.M) == [] and not any(m['id'] in (3, 4) for m, _ in LS.recommend([(H.M[1], LS.entry('done', 90))], H.M))   # no later seasons of a seen show
+# For you opens at once from what was saved, then adds new picks after it
+from resources.lib import foryou as FY
+fy = H.DATA + '/foryou.json'; H.SET['anilist'] = 'someone'
+if os.path.exists(fy): os.remove(fy)
+assert FY.prepare(H.DATA, w.api, H.Add().getSetting, {}) and not FY.prepare(H.DATA, w.api, H.Add().getSetting, {})      # the service: once, then nothing to do
+kept = api.read_json(fy); assert len(kept['rows']) > 5 and kept['rows'][0][0]['why']
+slow = {'go': False, 'n': 0}; real_work = FY.work_out
+def slowly(*a, **k):
+    slow['n'] += 1
+    while not slow['go']: time.sleep(.01)
+    return real_work(*a, **k)
+FY.work_out = slowly
+click(9000, R['foryou']); assert len(w.items) == len(kept['rows']) and slow['n'] == 0 and not w.getProperty('busy')       # up to date: no work at all
+kept['at'] -= 7200; kept['rows'] = kept['rows'][3:]; api.write_json(fy, kept)
+click(9000, R['foryou']); first = [x[0]['id'] for x in w.items]; assert first == [m['id'] for m, _ in kept['rows']] and slow['n'] == 1 and w.foc == ui.VIEW_ID[w.view]
+grid = w.getControl(ui.VIEW_ID[w.view]); grid.pos = 4; slow['go'] = True; settle()
+now_ = [x[0]['id'] for x in w.items]; assert now_[:len(first)] == first and len(now_) == len(first) + 3 and grid.pos == 4 and len(grid.items) == len(now_) and w.getProperty('count') == '%d titles' % len(now_)
+click(9000, R['foryou']); assert [x[0]['id'] for x in w.items][:3] == now_[-3:]          # next time they are in their proper place
+slow['go'] = False; w.store.mark(H.M[now_[0] - 1], 95); click(9000, R['foryou']); assert w.items and now_[0] not in [x[0]['id'] for x in w.items]       # just watched: gone at once
+click(9000, R['season']); n_items = len(w.items); slow['go'] = True; time.sleep(.6); assert w.section == 'season' and len(w.items) == n_items       # left the page meanwhile
+def broke(*a, **k): raise api.ApiError('down')
+FY.work_out = broke; d_ = api.read_json(fy); d_['at'] = 0; api.write_json(fy, d_); click(9000, R['foryou']); assert w.items and not w.getProperty('message') and not w.getProperty('busy')
+H.SET['anilist'] = 'another'; click(9000, R['foryou']); assert not w.items and w.getProperty('message') == 'down'       # someone else's picks are not shown
+FY.work_out = real_work; w.store.d['watched'].clear(); H.SET['anilist'] = ''; os.remove(fy)
 # MyAnimeList and Kitsu, two pages each
 def web(url, headers=None):
     asked.append(url)

@@ -104,8 +104,12 @@ def to_content(d, ids):
 
 
 RIGHT = to_content('right', (50, 51, 52, 78, 70, 74))
-c += container('list', 9000, 0, 150, 270, 770, 270, 70, RI, RF, RIGHT + nav(up=9000, down=9000))
-c += label(36, 1000, 220, 40, 'Hold OK: Watch, views', 'font10', 'FF6F8080')
+c += container('list', 9000, 0, 150, 270, 770, 270, 70, RI, RF, RIGHT + nav(left=9001, up=9000, down=9000))
+c += label(36, 960, 220, 40, 'Left: settings', 'font10', 'FF6F8080', vis='!Control.HasFocus(9001)')
+c += label(36, 1000, 220, 40, 'Hold OK: options', 'font10', 'FF6F8080')
+gear = img(20, 6, 236, 58, 'round.png', GLOW, 20) + label(36, 0, 212, 70, '$INFO[ListItem.Label]', 'font13', INK)
+c += container('list', 9001, 0, 890, 270, 70, 270, 70, gear, gear, nav(left=9001, right=9000, up=9000, down=9000), 'Control.HasFocus(9001)').replace(
+    '<visible>Control.HasFocus(9001)</visible>', '<visible allowhiddenfocus="true">Control.HasFocus(9001)</visible><animation effect="slide" start="-270,0" end="0,0" time="160">Visible</animation>', 1)
 # header
 c += label(320, 40, 1100, 56, P('title'), 'font45', TEXT)
 c += label(1420, 40, 460, 56, P('count'), 'font12', SOFT, 'right')

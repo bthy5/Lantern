@@ -90,3 +90,27 @@ msgstr ""
 msgctxt "#32021"
 msgid "Updates AniList and MyAnimeList when you mark a title as watched. Only for accounts you signed in to. Adult titles are never sent."
 msgstr ""
+
+msgctxt "#32022"
+msgid "View"
+msgstr ""
+
+msgctxt "#32023"
+msgid "How titles are shown on every page. To change just one page, hold OK on a title there."
+msgstr ""
+
+msgctxt "#32024"
+msgid "Automatic (Showcase on Home, posters elsewhere)"
+msgstr ""
+
+msgctxt "#32025"
+msgid "Showcase"
+msgstr ""
+
+msgctxt "#32026"
+msgid "Poster grid"
+msgstr ""
+
+msgctxt "#32027"
+msgid "List with details"
+msgstr ""

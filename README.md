@@ -31,6 +31,12 @@ Mark as watched, on a title's page, keeps a history in Lantern and asks how you 
 
 For you ranks titles you have not seen: 50% how well the genres and themes fit what you watch and rate highly, 40% viewers' ratings on AniList, and 10% what fans of your favourites suggest.
 
+The picks are kept on the device and worked out again in the background, so the page opens at once. New picks are added after the ones already showing.
+
+## Settings
+
+Press left on the menu and a Settings button slides out. The view for all pages is there; holding OK on a title changes it for one page.
+
 ## Voice search
 
 On Android and Google TV, Search has a Voice search button. Press it and speak a title, a nickname or a description. It uses Kodi's own voice typing, which needs Google's speech input on the device and microphone permission for Kodi.

@@ -6,7 +6,8 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true'}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true', 'view': '0'}
+PICK = {}
 CMDS, DIALOG, SHOWN, SENT = [], [], [], []
 
 class LI:
@@ -58,7 +59,7 @@ class Add:
     def getAddonInfo(s, k): return ROOT if k == 'path' else DATA + '/'
     def getSetting(s, k): return SET[k]
     def setSetting(s, k, v): SET[k] = v
-    def openSettings(s): CMDS.append('settings')
+    def openSettings(s): CMDS.append('settings'); SET.update(PICK)
 x = types.ModuleType('xbmc'); x.LOGINFO = 1; x.log = lambda m, l=0: print(m); x.sleep = lambda n: None
 x.getCondVisibility = lambda c: True; x.executebuiltin = CMDS.append
 ADDONS = [('plugin.video.alpha', 'Alpha', 'pluginsource', 'video'), ('plugin.video.zed', '[COLOR red]Zed[/COLOR]', 'pluginsource', 'video'), ('script.lantern', 'Lantern', 'script', 'video'),

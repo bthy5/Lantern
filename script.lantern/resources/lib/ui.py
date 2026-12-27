@@ -13,6 +13,7 @@ import xbmcvfs
 from . import accounts
 from . import addons
 from . import api as api_mod
+from . import foryou
 from . import lists
 from . import phone
 from . import qr
@@ -23,13 +24,13 @@ from . import voice
 ADDON = xbmcaddon.Addon()
 PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
 DATA = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
-MAL_FILE = os.path.join(DATA, 'mal-export.json')
+MAL_FILE = foryou.mal_file(DATA)
 BACK, MENU = (9, 10, 92), 117
 FORMAT = {'TV': 'TV', 'TV_SHORT': 'Short', 'MOVIE': 'Movie', 'OVA': 'OVA', 'ONA': 'Web', 'SPECIAL': 'Special', 'MUSIC': 'Music'}
 LISTS = ('mylist', 'watched', 'foryou')       # sorted and filtered here, not by AniList
 RATE = [('Loved it', 95), ('Liked it', 80), ('It was okay', 60), ('Did not like it', 30), ('Skip rating', 0)]
 RAIL = [('home', 'Home'), ('foryou', 'For you'), ('season', 'This season'), ('categories', 'Categories'), ('calendar', 'Calendar'), ('mylist', 'My list'), ('watched', 'Watched'),
-        ('search', 'Search'), ('view', 'Change view'), ('addons', 'Video add-ons'), ('settings', 'Settings')]
+        ('search', 'Search')]
 VIEWS = [('Showcase', 'showcase'), ('Poster grid', 'grid'), ('List with details', 'list')]
 VIEW_ID = {'showcase': 52, 'grid': 50, 'list': 51}
 TRY = ['funny isekai', 'sad romance movie', 'like Death Note', '90s space', 'cooking']
@@ -500,6 +501,7 @@ class MainWindow(xbmcgui.WindowXML):
         self.getControl(70).addItems([plain(k.upper()) for k in KEYS])
         self.getControl(76).addItems([plain('Space'), plain('Delete')])
         self.getControl(78).addItems([plain('Voice search')])
+        self.getControl(9001).addItems([plain('Settings')])
         self.setProperty('voice', '1' if voice.available() else '')
         background(self.load_index)
         self.go('home')
@@ -520,7 +522,20 @@ class MainWindow(xbmcgui.WindowXML):
 
     @property
     def view(self):
-        return self.store.d['views'].get(self.section) or ('showcase' if self.section == 'home' else 'grid')
+        """The view picked for this page by holding OK, else the one from Settings."""
+        chosen = {'1': 'showcase', '2': 'grid', '3': 'list'}.get(xbmcaddon.Addon().getSetting('view'))
+        return self.store.d['views'].get(self.section) or chosen or ('showcase' if self.section == 'home' else 'grid')
+
+    def open_settings(self):
+        before = xbmcaddon.Addon().getSetting('view')
+        ADDON.openSettings()
+        if xbmcaddon.Addon().getSetting('view') == before:
+            return
+        self.store.d['views'] = {}      # a new choice there is for every page
+        self.store.save()
+        if self.section != 'search' and not (self.section == 'categories' and not self.cats):
+            self.setProperty('view', self.view)
+            self.render()
 
     def go(self, section, cats=()):
         self.section, self.cats = section, list(cats)
@@ -643,7 +658,9 @@ class MainWindow(xbmcgui.WindowXML):
                 got = self.watched_list()
                 msg = 'Nothing here yet. Open a title and choose Mark as watched, or use Connect accounts above.'
             elif self.section == 'foryou':
-                got = self.for_you()
+                got = self.for_you(token, take_focus)
+                if self.items:
+                    return
                 msg = 'Lantern needs to know what you have watched. Mark a few titles as watched, or use Connect accounts above.'
             elif self.section == 'calendar':
                 t = time.localtime()
@@ -714,31 +731,15 @@ class MainWindow(xbmcgui.WindowXML):
 
     def seen(self):
         """Everything on the person's lists, read again if it is over an hour old."""
-        use = {s: (ADDON.getSetting(s).strip(), '') for s in ('anilist', 'mal', 'kitsu')}
-        if use['mal'][0]:
-            use['mal'] = (use['mal'][0], ADDON.getSetting('malkey').strip() or lists.helper_address(DATA))
-        acc = accounts.Accounts(DATA, lists.helper_address(DATA))
-        for s, name in acc.names().items():
-            if use[s][0] == name:
-                use[s] = (name, self.access(acc, s) or use[s][1])
+        use, acc = foryou.sources(DATA, ADDON.getSetting, log)
         if acc.d['waiting']:
             tell_sent(acc, *acc.flush())
-        use['malfile'] = (str(os.path.getmtime(MAL_FILE)) if os.path.exists(MAL_FILE) else '', MAL_FILE)
         self.history.refresh(use)
         for p in self.history.problems:
             log(p)
             xbmcgui.Dialog().notification('Lantern', p)
         marked = {i: x for i, x in self.store.d['watched'].items() if adults() or not smart.is_adult(x['media'])}
         return self.history.all(marked)
-
-    @staticmethod
-    def access(acc, service):
-        try:
-            token = acc.use(service, lambda t: t)
-        except (OSError, ValueError, KeyError, accounts.SignIn) as e:
-            log('%s access: %s' % (service, type(e).__name__))
-            return ''       # the public list may still be readable
-        return token if service == 'anilist' else 'Bearer ' + token
 
     def watched_list(self):
         rows = []
@@ -748,20 +749,38 @@ class MainWindow(xbmcgui.WindowXML):
                 rows.append((m, '%s  %d%%' % (state, e['score']) if e['score'] else state))
         return self.arrange(rows)
 
-    def for_you(self):
-        history = [(m, e) for m, e in self.seen() if not smart.is_adult(m)]
-        if not any(e['status'] != lists.PLANNED for _, e in history):
-            return []
-        pool = list(self.index.media.values())
-        if len(pool) < 200:         # the title index is still being built
-            for p in (1, 2, 3):
-                pool += self.api.page(page=p, sort=['POPULARITY_DESC'])[0]
+    def for_you(self, token, take_focus):
+        """Shows the picks worked out last time at once. New ones are added after them when they are ready."""
+        marked = self.store.d['watched']
+        saved = foryou.Saved(DATA, ADDON.getSetting)
+        mine = lambda rows, skip: self.arrange([(m, '%d%% match' % p) for m, p in rows if m['id'] not in skip])
+        rows = mine(saved.rows, {m['id'] for m, _ in self.history.all(marked)})
+        if rows:
+            if token != self.token or not self.alive:
+                return []
+            self.items = list(rows)
+            self.render()
+            if take_focus:
+                self.focus(VIEW_ID[self.view])
+            if saved.current(marked):
+                return []
         try:
-            extra, votes = self.api.suggested_by_fans(lists.liked(history))
-        except api_mod.ApiError as e:
-            log(str(e))
-            extra, votes = [], {}
-        return self.arrange([(m, '%d%% match' % p) for m, p in lists.recommend(history, extra + pool, votes)])
+            fresh = foryou.work_out(self.api, self.seen(), self.index.media.values(), log)
+        except Exception:
+            if not rows:
+                raise
+            log(traceback.format_exc())     # what is on screen still stands
+            return []
+        if fresh:
+            saved.write(fresh, marked)
+        if not rows:
+            return mine(fresh, ())
+        extra = mine(fresh, {m['id'] for m, _ in rows})
+        if extra and token == self.token and self.alive:
+            self.items += extra
+            self.getControl(VIEW_ID[self.view]).addItems([item(*x) for x in extra])     # leaves the focus where it is
+            self.setProperty('count', '%d titles' % len(self.items))
+        return []
 
     def show_day(self):
         t = time.localtime(time.time() + self.day * 86400)
@@ -954,16 +973,10 @@ class MainWindow(xbmcgui.WindowXML):
     def clicked(self, cid):
         pos = self.getControl(cid).getSelectedPosition() if cid in (9000, 50, 51, 52, 70, 71, 72, 73, 74, 76, 77) else -1
         if cid == 9000:
-            key = RAIL[pos][0]
-            if key == 'view':
-                self.change_view()
-            elif key == 'settings':
-                ADDON.openSettings()
-            elif key == 'addons':
-                self.command = 'ActivateWindow(Videos,addons://sources/video/,return)'
-                self.quit()
-            else:
-                self.go(key)
+            self.go(RAIL[pos][0])
+        elif cid == 9001:       # slides out when pressing left on the menu
+            self.open_settings()
+            self.setFocusId(9000)
         elif cid in (50, 51, 52):
             if pos == len(self.items) and self.more:
                 self.token += 1
