@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'com.chaquo.python' version '16.1.0'
+}
+
+// One version for Kodi and Android: the add-on's
+def addon = file('../script.lantern/addon.xml').text
+def ver = (addon =~ /name="Lantern" version="([\d.]+)"/)[0][1]
+def nums = ver.tokenize('.').collect { it as int }
+
+android {
+    namespace 'io.github.bthy5.lantern'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.bthy5.lantern'
+        minSdk 24
+        targetSdk 35
+        versionName ver
+        versionCode nums[0] * 10000 + nums[1] * 100 + nums[2]
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    signingConfigs {
+        release {
+            storeFile file('lantern.p12')
+            storeType 'pkcs12'
+            storePassword System.getenv('SIGNING_PASSWORD')
+            keyAlias 'lantern'
+            keyPassword System.getenv('SIGNING_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig System.getenv('SIGNING_PASSWORD') ? signingConfigs.release : signingConfigs.debug } }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+// The same code as the Kodi add-on, minus what talks to Kodi
+def core = layout.buildDirectory.dir('core')
+tasks.register('copyCore', Copy) {
+    from('../script.lantern/resources/lib') { include 'api.py', 'smart.py', 'lists.py' }
+    into core.map { it.dir('lantern') }
+}
+chaquopy {
+    defaultConfig { version = '3.11' }
+    sourceSets { main { srcDir core.get().asFile } }
+}
+tasks.configureEach { if (name.startsWith('merge') && name.contains('Python')) dependsOn 'copyCore' }
