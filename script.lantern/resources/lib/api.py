@@ -11,12 +11,12 @@ import urllib.request
 from . import smart
 
 URL = 'https://graphql.anilist.co'
-CARD = '''id title{romaji english native} synonyms format status episodes duration seasonYear averageScore popularity
+CARD = '''id idMal title{romaji english native} synonyms format status episodes duration seasonYear averageScore popularity
 genres description(asHtml:false) coverImage{extraLarge large} bannerImage startDate{year month day}
 nextAiringEpisode{airingAt episode} tags{name rank isMediaSpoiler}'''
 TYPES = {'page': 'Int', 'sort': '[MediaSort]', 'search': 'String', 'status': 'MediaStatus', 'status_not': 'MediaStatus',
          'format': 'MediaFormat', 'genre_in': '[String]', 'tag_in': '[String]', 'startDate_greater': 'FuzzyDateInt',
-         'startDate_lesser': 'FuzzyDateInt', 'episodes_greater': 'Int', 'episodes_lesser': 'Int', 'id_in': '[Int]',
+         'startDate_lesser': 'FuzzyDateInt', 'episodes_greater': 'Int', 'episodes_lesser': 'Int', 'id_in': '[Int]', 'idMal_in': '[Int]',
          'season': 'MediaSeason', 'seasonYear': 'Int', 'minimumTagRank': 'Int', 'tag_not_in': '[String]'}
 
 
@@ -147,11 +147,22 @@ class Api:
         date = lambda m: tuple((m.get('startDate') or {}).get(k) or 99999 for k in ('year', 'month', 'day'))
         return sorted((m for m in found.values() if (adult or not m.get('isAdult')) and not smart.barred(m)), key=date)
 
-    def anilist_watching(self, user):
-        q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,status_in:[CURRENT,PLANNING]){
-        lists{entries{progress status media{isAdult %s}}}}}''' % CARD
+    def anilist_all(self, user):
+        q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,sort:UPDATED_TIME_DESC){
+        lists{isCustomList entries{progress status score(format:POINT_100) media{isAdult %s}}}}}''' % CARD
         data = self.gql(q, {'u': user}, 900)['MediaListCollection']
-        return [e for l in data['lists'] for e in l['entries'] if not e['media'].get('isAdult')]
+        return [e for l in data['lists'] if not l.get('isCustomList') for e in l['entries']]
+
+    def suggested_by_fans(self, media):
+        """Titles that viewers of these recommend: (list of media, {id: weight})."""
+        cards, votes = {}, {}
+        for m in media:
+            for n in ((self.detail(m['id']).get('recommendations') or {}).get('nodes')) or []:
+                r = n.get('mediaRecommendation')
+                if r and r.get('type') == 'ANIME' and not r.get('isAdult'):
+                    cards[r['id']] = r
+                    votes[r['id']] = votes.get(r['id'], 0) + 1
+        return list(cards.values()), votes
 
     # ----- local title index -----
     @property

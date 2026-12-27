@@ -6,7 +6,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false'}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': ''}
 CMDS, DIALOG, SHOWN, SENT = [], [], [], []
 
 class LI:
@@ -100,7 +100,7 @@ Demon Slayer: Kimetsu no Yaiba|Kimetsu no Yaiba|TV|2019|26|83|Action,Adventure,D
 M = []
 for i, line in enumerate(RAW.split('\n')):
     e, r, f, y, ep, sc, ge, ta, d = line.split('|')
-    M.append({'id': i + 1, 'title': {'english': e, 'romaji': r, 'native': None}, 'synonyms': [], 'format': f, 'status': 'FINISHED', 'episodes': int(ep), 'duration': 24 if f == 'TV' else 110,
+    M.append({'id': i + 1, 'idMal': 5000 + i, 'title': {'english': e, 'romaji': r, 'native': None}, 'synonyms': [], 'format': f, 'status': 'FINISHED', 'episodes': int(ep), 'duration': 24 if f == 'TV' else 110,
       'seasonYear': int(y), 'averageScore': int(sc), 'popularity': 700000 - i * 20000, 'genres': ge.split(','), 'description': d + '<br><br>~!secret ending!~', 'coverImage': {'extraLarge': 'p:%d' % (i + 1), 'large': ''},
       'bannerImage': 'b:%d' % (i + 1), 'startDate': {'year': int(y), 'month': 4, 'day': 1}, 'nextAiringEpisode': None, 'tags': [{'name': t, 'rank': 85, 'isMediaSpoiler': False} for t in ta.split(',')]})
 
@@ -108,6 +108,12 @@ ADULT = [dict(M[0], id=900 + i, title={'english': 'Adult title %d' % i, 'romaji'
 
 def fake_post(self, q, v):
     assert q.count('{') == q.count('}') and q.count('(') == q.count(')'), q
+    if 'MediaListCollection' in q:
+        row = lambda i, s, n, p=0: {'status': s, 'score': n, 'progress': p, 'media': dict(M[i - 1], isAdult=False)}
+        return {'MediaListCollection': {'lists': [{'isCustomList': False, 'entries': [row(5, 'COMPLETED', 95), row(6, 'COMPLETED', 90), row(12, 'DROPPED', 30, 3), row(1, 'PLANNING', 0), row(19, 'CURRENT', 0, 4)]},
+                                                  {'isCustomList': True, 'entries': [row(5, 'COMPLETED', 95)]}]}}
+    if 'idMal_in' in v: return {'Page': {'pageInfo': {'hasNextPage': False}, 'media': [m for m in M if m['idMal'] in v['idMal_in']]}}
+    if 'id_in' in v: return {'Page': {'pageInfo': {'hasNextPage': False}, 'media': [m for m in M if m['id'] in v['id_in']]}}
     if 'airingSchedules' in q:
         return {'Page': {'pageInfo': {'hasNextPage': False}, 'airingSchedules': [{'airingAt': v['a'] + 1 + 86400 * (i % 7) + 3600 * 20, 'episode': i + 1, 'media': M[i]} for i in range(20)]}}
     if 'Media(id' in q:

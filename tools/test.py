@@ -46,6 +46,50 @@ assert site(0, 0) == 'StartAndroidActivity("","android.intent.action.VIEW","","h
 assert site(0, 1) is None and H.CMDS == [('ok', 'Official site', 'https://title.example/')]
 site(-1); assert [x for x in H.SHOWN if 'fficial' in x or 'Twitter' in x] == ['Official site (Japanese)'], H.SHOWN
 H.Win.script = None; w.alive = True
+# watched and recommendations
+from resources.lib import lists as LS
+H.Win.script = None; w.alive = True; saved_db = dict(w.store.d['saved']); w.store.d['saved'].clear()
+for k in ('watched', 'foryou'): click(9000, R[k]); assert not w.items and w.getProperty('message'), k
+def mark(m, pick):
+    def go(d): H.DIALOG[:] = [pick]; d.getControl(200).pos = 4; d.onClick(200)
+    H.Win.script = go; w.launch(m); H.Win.script = None; time.sleep(.3)
+name = lambda x: x[0]['title']['english']
+click(9000, R['foryou']); mark(H.M[4], 0); mark(H.M[5], 1)              # loves KONOSUBA, likes Re:Zero
+click(9000, R['watched']); assert [name(x)[:4] for x in w.items] == ['Re:Z', 'KONO'] and w.items[1][1] == 'Watched  95%', w.items
+click(9000, R['foryou']); names_ = [name(x) for x in w.items]; print('for you:', names_[:5]); shot('8-for-you', 50)
+assert {n[:4] for n in names_[:2]} == {'That', 'Over'} and w.items[0][1].endswith('% match') and 'KONOSUBA' in w.items[0][0]['why']
+mark(H.M[4], 5); mark(H.M[5], 5); assert not w.store.d['watched']        # and can be undone
+H.SET['anilist'] = 'someone'; click(9000, R['watched']); assert [name(x)[:4] for x in w.items] == ['KONO', 'Re:Z', 'MONS', 'SPY '], w.items
+assert w.items[2][1] == 'Dropped  30%' and w.items[3][1] == 'Seen 4'; shot('9-watched', 50)
+click(9000, R['mylist']); assert sorted(x[1] for x in w.items) == ['Planned', 'Seen 4']
+click(9000, R['foryou']); assert not {5, 6, 12, 1, 19} & {x[0]['id'] for x in w.items}
+# ratings matter: same themes, better rated goes first; well rated but unlike anything watched does not win
+A_ = dict(H.M[6], id=701, averageScore=62, title={'english': 'Low', 'romaji': None}); B_ = dict(A_, id=702, averageScore=88, title={'english': 'High', 'romaji': None})
+C_ = dict(H.M[17], id=703, averageScore=92, title={'english': 'Ball game', 'romaji': None})
+r = LS.recommend([(H.M[4], LS.entry('done', 95)), (H.M[5], LS.entry('done', 90))], [A_, B_, C_] + H.M); r = [m['id'] for m, _ in r]
+assert r.index(702) < r.index(701) and r.index(702) < r.index(703) if 703 in r else r.index(702) < r.index(701)
+assert LS.recommend([], H.M) == [] and not any(m['id'] in (3, 4) for m, _ in LS.recommend([(H.M[1], LS.entry('done', 90))], H.M))   # no later seasons of a seen show
+# MyAnimeList and Kitsu, two pages each
+def web(url, headers=None):
+    asked.append(url)
+    if 'myanimelist' in url:
+        assert headers['X-MAL-CLIENT-ID'] == 'key'
+        if 'offset' in url: return {'data': [{'node': {'id': 5009}, 'list_status': {'status': 'plan_to_watch', 'score': 0, 'num_episodes_watched': 0}}], 'paging': {'next': 'https://evil.example/'}}
+        return {'data': [{'node': {'id': 5006}, 'list_status': {'status': 'completed', 'score': 9, 'num_episodes_watched': 24}}], 'paging': {'next': LS.MAL + 'users/x/animelist?offset=500'}}
+    if '/users?' in url: return {'data': [] if 'slug' in url else [{'id': '42'}]}
+    n = lambda i, site, ext, st, r: {'data': [{'attributes': {'status': st, 'ratingTwenty': r, 'progress': 2}, 'relationships': {'anime': {'data': {'type': 'anime', 'id': i}}}}],
+        'included': [{'type': 'anime', 'id': i, 'relationships': {'mappings': {'data': [{'type': 'mappings', 'id': 'm' + i}]}}}, {'type': 'mappings', 'id': 'm' + i, 'attributes': {'externalSite': site, 'externalId': ext}}], 'links': {}}
+    if 'offset' in url: return n('8', 'myanimelist/anime', '5015', 'on_hold', None)
+    return dict(n('7', 'anilist/anime', '7', 'current', 14), links={'next': 'https://kitsu.io/api/edge/library-entries?offset=100'})
+asked = []; real, LS.get_json = LS.get_json, web; acc = {'mal': ('me', 'key'), 'kitsu': ('Me', '')}
+hist = LS.History(H.tempfile.mkdtemp(), w.api); hist.refresh(acc); got = {m['id']: e for m, e in hist.all()}
+assert not hist.problems and set(got) == {7, 10, 16} and got[7] == {'status': 'done', 'score': 90, 'progress': 24} and got[16]['status'] == 'paused', (got, hist.problems)
+assert not any('evil' in u for u in asked); n_ = len(asked); hist.refresh(acc); assert len(asked) == n_       # not read twice within the hour
+def broken(url, headers=None): raise LS.urllib.error.HTTPError(url, 404, 'no', {}, None)
+LS.get_json = broken; hist.refresh(acc, now=time.time() + 9999); assert len(hist.problems) == 2 and len(hist.all()) == 3, hist.problems   # keeps what it had
+print(hist.problems); hist.refresh({}); assert not hist.all(); LS.get_json = real
+hist.refresh({'mal': ('me', '')}); assert 'client ID' in hist.problems[0]
+H.SET['anilist'] = ''; w.store.d['saved'].update(saved_db)
 # voice search
 V = ui.voice
 def speak(steps, platform=True):

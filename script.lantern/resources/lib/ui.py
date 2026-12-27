@@ -12,6 +12,7 @@ import xbmcvfs
 
 from . import addons
 from . import api as api_mod
+from . import lists
 from . import smart
 from . import update
 from . import voice
@@ -21,7 +22,9 @@ PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
 DATA = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
 BACK, MENU = (9, 10, 92), 117
 FORMAT = {'TV': 'TV', 'TV_SHORT': 'Short', 'MOVIE': 'Movie', 'OVA': 'OVA', 'ONA': 'Web', 'SPECIAL': 'Special', 'MUSIC': 'Music'}
-RAIL = [('home', 'Home'), ('season', 'This season'), ('categories', 'Categories'), ('calendar', 'Calendar'), ('mylist', 'My list'),
+LISTS = ('mylist', 'watched', 'foryou')       # sorted and filtered here, not by AniList
+RATE = [('Loved it', 95), ('Liked it', 80), ('It was okay', 60), ('Did not like it', 30), ('Skip rating', 0)]
+RAIL = [('home', 'Home'), ('foryou', 'For you'), ('season', 'This season'), ('categories', 'Categories'), ('calendar', 'Calendar'), ('mylist', 'My list'), ('watched', 'Watched'),
         ('search', 'Search'), ('view', 'Change view'), ('addons', 'Video add-ons'), ('settings', 'Settings')]
 VIEWS = [('Showcase', 'showcase'), ('Poster grid', 'grid'), ('List with details', 'list')]
 VIEW_ID = {'showcase': 52, 'grid': 50, 'list': 51}
@@ -42,7 +45,7 @@ class Store:
             self.d = api_mod.read_json(self.path)
         except (OSError, ValueError):
             self.d = {}
-        for k, v in (('saved', {}), ('views', {}), ('recent', [])):
+        for k, v in (('saved', {}), ('watched', {}), ('views', {}), ('recent', [])):
             self.d.setdefault(k, v)
 
     def save(self):
@@ -53,9 +56,16 @@ class Store:
         if k in self.d['saved']:
             del self.d['saved'][k]
         else:
-            self.d['saved'][k] = {x: m.get(x) for x in m if x not in ('relations', 'recommendations', 'externalLinks')}
+            self.d['saved'][k] = {x: m.get(x) for x in m if x not in ('relations', 'recommendations', 'externalLinks', 'why')}
         self.save()
         return k in self.d['saved']
+
+    def mark(self, m, score):
+        """Marks a title as watched. A score of None removes the mark."""
+        self.d['watched'].pop(str(m['id']), None)
+        if score is not None:
+            self.d['watched'][str(m['id'])] = {'media': lists.trim(m), 'score': score}
+        self.save()
 
     def remember(self, text):
         text = text.strip()
@@ -88,9 +98,10 @@ def meta_of(m):
 
 
 def plot_of(m):
+    why = m.get('why') + '\n' if m.get('why') else ''
     if ADDON.getSetting('spoilers') == 'true':
-        return 'Synopsis hidden. You can turn this off in Settings.'
-    return api_mod.clean(m.get('description')) or 'No synopsis yet.'
+        return why + 'Synopsis hidden. You can turn this off in Settings.'
+    return why + (api_mod.clean(m.get('description')) or 'No synopsis yet.')
 
 
 def item(m, badge=''):
@@ -166,11 +177,12 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
 
     def fill_buttons(self):
         saved = str(self.media['id']) in self.store.d['saved']
-        self.buttons = ['library', 'where', 'trailer', 'save']
+        self.buttons = ['library', 'where', 'trailer', 'save', 'watched']
         c = self.getControl(200)
         pos = max(0, c.getSelectedPosition())
         c.reset()
-        c.addItems([plain('My library'), plain('Where to watch'), plain('Trailer'), plain('Remove from list' if saved else 'Add to my list')])
+        c.addItems([plain('My library'), plain('Where to watch'), plain('Trailer'), plain('Remove from list' if saved else 'Add to my list'),
+                    plain('Watched \u2713' if str(self.media['id']) in self.store.d['watched'] else 'Mark as watched')])
         c.selectItem(pos)
 
     def load(self):
@@ -301,6 +313,13 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         self.store.toggle(self.media)
         self.fill_buttons()
 
+    def do_watched(self):
+        have = str(self.media['id']) in self.store.d['watched']
+        i = xbmcgui.Dialog().select('How was it?', [n for n, _ in RATE] + (['Remove from watched'] if have else []))
+        if i >= 0:
+            self.store.mark(self.media, RATE[i][1] if i < len(RATE) else None)
+            self.fill_buttons()
+
     def finish(self):
         self.alive = False
         self.close()
@@ -330,6 +349,7 @@ class MainWindow(xbmcgui.WindowXML):
             return      # Kodi calls this again when a video or dialog closes
         self.ready, self.alive = True, True
         self.api, self.store = api_mod.Api(DATA), Store()
+        self.history = lists.History(DATA, self.api)
         self.token, self.items, self.section, self.cats = 0, [], '', []
         self.filters, self.sort, self.next_page, self.more = {}, 'TRENDING_DESC', 1, False
         self.query, self.results, self.all_results, self.sfilters, self.ssort = '', [], [], {}, None
@@ -362,7 +382,7 @@ class MainWindow(xbmcgui.WindowXML):
     def go(self, section, cats=()):
         self.section, self.cats = section, list(cats)
         self.filters, self.day = {}, 0
-        self.sort = {'home': 'TRENDING_DESC', 'mylist': None}.get(section, 'POPULARITY_DESC')
+        self.sort = {'home': 'TRENDING_DESC', 'mylist': None, 'watched': None, 'foryou': None}.get(section, 'POPULARITY_DESC')
         self.items = []
         self.setProperty('message', '')
         self.setProperty('count', '')
@@ -412,7 +432,7 @@ class MainWindow(xbmcgui.WindowXML):
             c.addItems([plain('Today' if d == 0 else time.strftime('%A', time.localtime(now + d * 86400)), on='1' if d == self.day else '') for d in self.chips])
         else:
             self.chips = ['sort', 'mix', 'type', 'year', 'length', 'status']
-            names = {'sort': dict((v, k) for k, v in smart.SORTS).get(self.sort, 'Recently added'),
+            names = {'sort': dict((v, k) for k, v in smart.SORTS).get(self.sort, 'Best match' if self.section == 'foryou' else 'Recently added'),
                      'mix': 'Mix categories' if len(self.cats) < 2 else '%d categories' % len(self.cats)}
             c.addItems([plain(names.get(k) or self.filters.get(k + '_name') or self.choices(k)[0][0],
                               on='1' if self.filters.get(k) or (k == 'mix' and len(self.cats) > 1) else '') for k in self.chips])
@@ -439,7 +459,7 @@ class MainWindow(xbmcgui.WindowXML):
             self.fill_chips()
             return self.show_day()
         if k == 'sort':
-            sorts = ([('Recently added', None)] if self.section == 'mylist' else []) + [s for s in smart.SORTS if self.section != 'mylist' or s[1] != 'TRENDING_DESC']
+            sorts = ([('Best match' if self.section == 'foryou' else 'Recently added', None)] if self.section in LISTS else []) + [s for s in smart.SORTS if self.section not in LISTS or s[1] != 'TRENDING_DESC']
             i = xbmcgui.Dialog().select('Sort by', [n for n, _ in sorts])
             if i < 0:
                 return
@@ -472,6 +492,12 @@ class MainWindow(xbmcgui.WindowXML):
             if self.section == 'mylist':
                 got = self.my_list()
                 msg = 'Nothing here yet. Open any title and choose Add to my list, or enter your AniList name in Settings.'
+            elif self.section == 'watched':
+                got = self.watched_list()
+                msg = 'Nothing here yet. Open a title and choose Mark as watched, or add your AniList, MyAnimeList or Kitsu name in Settings.'
+            elif self.section == 'foryou':
+                got = self.for_you()
+                msg = 'Lantern needs to know what you have watched. Mark a few titles as watched, or add your AniList, MyAnimeList or Kitsu name in Settings.'
             elif self.section == 'calendar':
                 t = time.localtime()
                 midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
@@ -528,16 +554,48 @@ class MainWindow(xbmcgui.WindowXML):
 
     def my_list(self):
         out = [(m, '') for m in reversed(list(self.store.d['saved'].values())) if adults() or not smart.is_adult(m)]
-        user = ADDON.getSetting('anilist').strip()
-        if user:
-            known = {m['id'] for m, _ in out}
-            for e in self.api.anilist_watching(user):
-                if e['media']['id'] not in known:
-                    known.add(e['media']['id'])
-                    out.append((e['media'], 'Seen %d' % e['progress'] if e.get('progress') else 'Planned' if e['status'] == 'PLANNING' else ''))
-        badge = {m['id']: b for m, b in out}
-        keep = [m for m, _ in out if smart.keep(m, self.filters, self.cats)]
+        known = {m['id'] for m, _ in out}
+        for m, e in self.seen():
+            if m['id'] not in known and e['status'] in (lists.NOW, lists.PLANNED):
+                out.append((m, 'Seen %d' % e['progress'] if e['progress'] else 'Planned' if e['status'] == lists.PLANNED else ''))
+        return self.arrange(out)
+
+    def arrange(self, rows):
+        badge = {m['id']: b for m, b in rows}
+        keep = [m for m, _ in rows if smart.keep(m, self.filters, self.cats)]
         return [(m, badge[m['id']]) for m in smart.order(keep, self.sort)]
+
+    def seen(self):
+        """Everything on the person's lists, read again if it is over an hour old."""
+        self.history.refresh({s: (ADDON.getSetting(s).strip(), ADDON.getSetting('malkey').strip() if s == 'mal' else '') for s in lists.SERVICES})
+        for p in self.history.problems:
+            log(p)
+            xbmcgui.Dialog().notification('Lantern', p)
+        marked = {i: x for i, x in self.store.d['watched'].items() if adults() or not smart.is_adult(x['media'])}
+        return self.history.all(marked)
+
+    def watched_list(self):
+        rows = []
+        for m, e in self.seen():
+            if e['status'] != lists.PLANNED:
+                state = {lists.DONE: 'Watched', lists.NOW: 'Seen %d' % e['progress'], lists.PAUSED: 'On hold', lists.DROPPED: 'Dropped'}[e['status']]
+                rows.append((m, '%s  %d%%' % (state, e['score']) if e['score'] else state))
+        return self.arrange(rows)
+
+    def for_you(self):
+        history = [(m, e) for m, e in self.seen() if not smart.is_adult(m)]
+        if not any(e['status'] != lists.PLANNED for _, e in history):
+            return []
+        pool = list(self.index.media.values())
+        if len(pool) < 200:         # the title index is still being built
+            for p in (1, 2, 3):
+                pool += self.api.page(page=p, sort=['POPULARITY_DESC'])[0]
+        try:
+            extra, votes = self.api.suggested_by_fans(lists.liked(history))
+        except api_mod.ApiError as e:
+            log(str(e))
+            extra, votes = [], {}
+        return self.arrange([(m, '%d%% match' % p) for m, p in lists.recommend(history, extra + pool, votes)])
 
     def show_day(self):
         t = time.localtime(time.time() + self.day * 86400)
@@ -673,11 +731,12 @@ class MainWindow(xbmcgui.WindowXML):
 
     # ----- input -----
     def launch(self, media):
+        before = json.dumps(self.store.d['watched'])
         cmd = open_title(self.api, self.store, media)
         if cmd:
             self.command = cmd
             self.quit()
-        elif self.section == 'mylist':
+        elif self.section == 'mylist' or self.section in LISTS and before != json.dumps(self.store.d['watched']):
             self.reload(keep_focus=True)
 
     def onClick(self, cid):

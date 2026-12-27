@@ -20,11 +20,11 @@ msgid "Romaji (Japanese in Latin letters)"
 msgstr ""
 
 msgctxt "#32004"
-msgid "AniList name (public lists only)"
+msgid "AniList name"
 msgstr ""
 
 msgctxt "#32005"
-msgid "Adds what you are watching or planning on AniList to My list. No password needed."
+msgid "Fills My list, Watched and For you from your AniList anime list. The list must be public. No password needed."
 msgstr ""
 
 msgctxt "#32006"
@@ -45,4 +45,32 @@ msgstr ""
 
 msgctxt "#32010"
 msgid "Adds a Hentai category to Categories. These titles stay out of Home, Search, the calendar and episode alerts."
+msgstr ""
+
+msgctxt "#32011"
+msgid "Watch history"
+msgstr ""
+
+msgctxt "#32012"
+msgid "MyAnimeList name"
+msgstr ""
+
+msgctxt "#32013"
+msgid "Reads your MyAnimeList anime list. The list must be public, and MyAnimeList also needs the client ID below."
+msgstr ""
+
+msgctxt "#32014"
+msgid "MyAnimeList client ID"
+msgstr ""
+
+msgctxt "#32015"
+msgid "Free from myanimelist.net/apiconfig, under Create ID. Use the client ID, not the client secret or your password."
+msgstr ""
+
+msgctxt "#32016"
+msgid "Kitsu name"
+msgstr ""
+
+msgctxt "#32017"
+msgid "Reads your Kitsu anime library. The library must be public. No password needed."
 msgstr ""

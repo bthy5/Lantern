@@ -104,7 +104,7 @@ def to_content(d, ids):
 
 
 RIGHT = to_content('right', (50, 51, 52, 78, 70, 74))
-c += container('list', 9000, 0, 150, 270, 700, 270, 70, RI, RF, RIGHT + nav(up=9000, down=9000))
+c += container('list', 9000, 0, 150, 270, 770, 270, 70, RI, RF, RIGHT + nav(up=9000, down=9000))
 c += label(36, 1000, 220, 40, 'Menu key: views', 'font10', 'FF6F8080')
 # header
 c += label(320, 40, 1100, 56, P('title'), 'font45', TEXT)
