@@ -17,8 +17,12 @@ adb shell input tap 540 1800; sleep 8; shot phone-title
 adb shell input keyevent BACK; sleep 2
 adb shell am force-stop $P
 adb shell wm size 1920x1080; adb shell wm density 320; sleep 15; adb logcat -c        # the launcher draws itself again first
-adb shell am start -W -n $P/.MainActivity --es look tv
-wait_for "shown home"; sleep 10; shot tv-home
+on_screen() { adb shell dumpsys activity activities | grep -q "ResumedActivity.*$P"; }
+for try in 1 2 3; do        # a new pretend phone updates Google Play services, and Android then closes the apps that were using them
+  adb logcat -c; adb shell am start -W -n $P/.MainActivity --es look tv; wait_for "shown home"; sleep 10
+  on_screen && break; adb logcat -d -b events,system | grep "am_kill.*$P.*dying proc" || break; echo "closed along with Play services, once more"
+done
+shot tv-home
 for k in RIGHT RIGHT CENTER; do adb shell input keyevent DPAD_$k; sleep 1; done; sleep 8; shot tv-title; say
 adb shell dumpsys activity activities | grep -q "ResumedActivity.*$P" || { echo "::error::the app is not on screen any more"; exit 1; }
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1; for _ in 1 2 3; do adb shell input keyevent DPAD_DOWN; done; adb shell input keyevent DPAD_CENTER; sleep 6; shot tv-categories
