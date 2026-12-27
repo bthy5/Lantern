@@ -35,6 +35,17 @@ click(9000, R['search'])
 for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
 time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
 H.DIALOG[:] = [2]; click(77, 1); assert not w.results; H.DIALOG[:] = [0]; click(77, 1); assert w.results
+# official sites
+LINKS = [{'site': 'Official Site', 'url': 'https://title.example/', 'type': 'INFO', 'language': 'Japanese', 'isDisabled': False},
+              {'site': 'Official Site', 'url': 'https://gone.example/', 'type': 'INFO', 'language': None, 'isDisabled': True},
+              {'site': 'Twitter', 'url': 'https://x.example/', 'type': 'SOCIAL', 'language': None, 'isDisabled': False}]
+def site(*choices):
+    def go(d): d.media = dict(d.media, externalLinks=LINKS); H.DIALOG[:] = list(choices); d.getControl(200).pos = 1; d.onClick(200)
+    H.Win.script = go; H.CMDS.clear(); w.command = None; w.alive = True; w.store.d.pop('last_addon', None); w.launch(H.M[1]); return w.command
+assert site(0, 0) == 'StartAndroidActivity("","android.intent.action.VIEW","","https://title.example/")'
+assert site(0, 1) is None and H.CMDS == [('ok', 'Official site', 'https://title.example/')]
+site(-1); assert [x for x in H.SHOWN if 'fficial' in x or 'Twitter' in x] == ['Official site (Japanese)'], H.SHOWN
+H.Win.script = None; w.alive = True
 # voice search
 V = ui.voice
 def speak(steps, platform=True):

@@ -23,7 +23,7 @@ Lantern checks for a new version each time it opens. You can turn that off in it
 
 ## Where to watch
 
-Where to watch lists the streaming services for a title and every video add-on installed in Kodi. Other add-ons holds the program and music ones. Pick an add-on and Lantern opens its Search and types the title, going through New search as well where the add-on has one. If an add-on has no Search on its first screen, it opens at the start and Lantern fills in the title when you open a search there.
+Where to watch lists the streaming services for a title, its official site when AniList has one, and every video add-on installed in Kodi. Official sites open in a web browser, or Lantern can show the address to open on a phone. Other add-ons holds the program and music ones. Pick an add-on and Lantern opens its Search and types the title, going through New search as well where the add-on has one. If an add-on has no Search on its first screen, it opens at the start and Lantern fills in the title when you open a search there.
 
 ## Voice search
 

@@ -123,7 +123,7 @@ class Api:
         return out
 
     def detail(self, mid):
-        q = '''query($id:Int){Media(id:$id){%s trailer{id site} externalLinks{site url type}
+        q = '''query($id:Int){Media(id:$id){%s trailer{id site} externalLinks{site url type language isDisabled}
         studios(isMain:true){nodes{name}} recommendations(sort:RATING_DESC,perPage:12){nodes{mediaRecommendation{isAdult type %s}}}}}''' % (CARD, CARD)
         return self.gql(q, {'id': mid}, 43200)['Media']
 

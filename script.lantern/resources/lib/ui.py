@@ -233,11 +233,13 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
 
     def do_where(self):
         """Streaming services for this title, then every video add-on installed in Kodi."""
-        links = [l for l in self.media.get('externalLinks') or [] if l.get('type') == 'STREAMING' and l.get('url')]
+        every = [l for l in self.media.get('externalLinks') or [] if l.get('url') and not l.get('isDisabled')]
+        links = [l for l in every if l.get('type') == 'STREAMING']
+        official = [l for l in every if l.get('type') != 'STREAMING' and (l.get('site') or '').lower() == 'official site']
         found = addons.installed()
         last = self.store.d.get('last_addon')
         found.sort(key=lambda a: a['id'] != last)      # the one used last goes first
-        rows = [('addon', a) for a in found if a['id'] == last] + [('link', l) for l in links]
+        rows = [('addon', a) for a in found if a['id'] == last] + [('link', l) for l in links] + [('official', l) for l in official]
         rows += [('addon', a) for a in found if a['id'] != last] + [('more', None)]
         i = self.pick('Where to watch', rows)
         if i < 0:
@@ -258,6 +260,12 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
             self.command = lambda: addons.send(x, title, movie)
             return self.finish()
         url = x['url']
+        if kind == 'official':      # needs a web browser, which many TVs do not have
+            i = xbmcgui.Dialog().select('Official site', ['Open in a web browser', 'Show the address'])
+            if i < 0:
+                return
+            if i == 1:
+                return xbmcgui.Dialog().ok('Official site', url)
         if urllib.parse.urlparse(url).scheme not in ('http', 'https') or any(ch in url for ch in '",()\\'):
             return
         if xbmc.getCondVisibility('System.Platform.Android'):
@@ -272,6 +280,8 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         for kind, x in rows:
             name, note, icon = {'addon': lambda: (x['name'], 'Search in this Kodi add-on', x['icon']),
                                 'link': lambda: (x['site'], 'Streaming service', x.get('icon') or 'DefaultNetwork.png'),
+                                'official': lambda: ('Official site' + (' (%s)' % x['language'] if x.get('language') else ''),
+                                                     urllib.parse.urlparse(x['url']).netloc, 'DefaultNetwork.png'),
                                 'more': lambda: ('Other add-ons', 'Program and music add-ons', 'DefaultAddon.png')}[kind]()
             li = xbmcgui.ListItem(name, note, offscreen=True)
             li.setArt({'icon': icon, 'thumb': icon})

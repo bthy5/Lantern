@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="script.lantern" name="Lantern" version="1.4.0" provider-name="Lantern">
+<addon id="script.lantern" name="Lantern" version="1.5.0" provider-name="Lantern">
   <requires><import addon="xbmc.python" version="3.0.1"/></requires>
   <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
   <extension point="xbmc.service" library="service.py"/>
@@ -9,7 +9,8 @@
     <description lang="en_GB">A remote-friendly anime browser: categories you can mix, three views, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>1.4.0: Optional adults-only category, off until you turn it on in Settings.
+    <news>1.5.0: Where to watch also lists a title's official site.
+1.4.0: Optional adults-only category, off until you turn it on in Settings.
 1.3.0: Voice search on Android and Google TV.
 1.2.1: Where to watch also goes through add-ons that have New search inside Search.
 1.2.0: Where to watch now lists every add-on you have installed and searches it for the title.
