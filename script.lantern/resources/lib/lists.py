@@ -72,7 +72,7 @@ def entry(status, score=0, progress=0):
 def read_anilist(api, name, key=''):
     names = {'COMPLETED': DONE, 'REPEATING': DONE, 'CURRENT': NOW, 'PAUSED': PAUSED, 'DROPPED': DROPPED, 'PLANNING': PLANNED}
     out, cards = {}, {}
-    for e in api.anilist_all(name):
+    for e in api.anilist_all(name, key):
         m = e['media']
         if not m.get('isAdult') and e.get('status') in names:
             out['anilist', m['id']] = entry(names[e['status']], e.get('score'), e.get('progress'))
@@ -81,16 +81,18 @@ def read_anilist(api, name, key=''):
 
 
 def read_mal(api, name, key=''):
-    """key: the person's own client ID, or the address of Lantern's helper site, which has one."""
+    """key: the person's own client ID, or the address of Lantern's helper site, which has one,
+    or 'Bearer ...' when signed in, which also reads private lists."""
     if not key:
         raise api_mod.ApiError('reading it by name is not available right now. Choose Connect accounts to send your list as a file instead.')
     names = {'completed': DONE, 'watching': NOW, 'on_hold': PAUSED, 'dropped': DROPPED, 'plan_to_watch': PLANNED}
     if key.startswith('https://'):
         got = get_json(key + '/api/mal?' + urllib.parse.urlencode({'user': name}))
         return {('mal', int(i)): entry(names[s], score * 10, seen) for i, s, score, seen in got['entries'] if s in names}, {}
-    url = MAL + 'users/%s/animelist?fields=list_status&limit=500' % urllib.parse.quote(name, safe='')
+    signed = key.startswith('Bearer ')
+    url = MAL + 'users/%s/animelist?fields=list_status&limit=500' % ('@me' if signed else urllib.parse.quote(name, safe=''))
     out = {}
-    for page in pages(url, MAL, {'X-MAL-CLIENT-ID': key}, lambda p: (p.get('paging') or {}).get('next')):
+    for page in pages(url, MAL, {'Authorization': key} if signed else {'X-MAL-CLIENT-ID': key}, lambda p: (p.get('paging') or {}).get('next')):
         for x in page.get('data') or []:
             s = x.get('list_status') or {}
             if s.get('status') in names:

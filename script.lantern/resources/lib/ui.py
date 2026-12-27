@@ -10,6 +10,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
+from . import accounts
 from . import addons
 from . import api as api_mod
 from . import lists
@@ -329,6 +330,8 @@ class TitleWindow(xbmcgui.WindowXMLDialog):
         if i >= 0:
             self.store.mark(self.media, RATE[i][1] if i < len(RATE) else None)
             self.fill_buttons()
+            if i < len(RATE):
+                background(report, self.media, RATE[i][1])
 
     def finish(self):
         self.alive = False
@@ -386,12 +389,69 @@ class ConnectWindow(xbmcgui.WindowXMLDialog):
             self.finish()
 
 
+class PhoneSignIn:
+    """What the phone page needs to sign in to AniList and MyAnimeList."""
+
+    def __init__(self, helper, services):
+        self.acc = accounts.Accounts(DATA, helper)
+        self.secret, self.print = accounts.new_secret()
+        self.services = {s: accounts.LABEL[s] for s in services}
+        self.names = self.acc.names
+
+    def link(self, service, back):
+        return accounts.lan_link(self.acc.helper, service, self.print, back)
+
+    def finish(self, sealed):
+        try:
+            if not accounts.looks_sealed(sealed):
+                raise ValueError
+            service, name = self.acc.finish(sealed, self.secret)
+        except (OSError, ValueError, KeyError, TypeError, accounts.SignIn) as e:
+            log('Sign-in did not finish: ' + type(e).__name__)
+            raise ValueError('Signing in did not finish. Please try again.')
+        ADDON.setSetting(service, name)
+        return accounts.LABEL[service], name
+
+    def sign_out(self, service):
+        self.acc.sign_out(service)
+        ADDON.setSetting(service, '')
+
+
+def report(media, score):
+    """Sends a title marked as watched to the signed-in accounts. Adult titles stay in Lantern."""
+    if ADDON.getSetting('report') == 'false' or smart.is_adult(media):
+        return
+    acc = accounts.Accounts(DATA, lists.helper_address(DATA))
+    if not acc.names():
+        return
+    acc.report(media, score)
+    tell_sent(acc, *acc.flush())
+
+
+def tell_sent(acc, sent, problems):
+    names = lambda which: ' and '.join(accounts.LABEL[s] for s in which)
+    ended = [s for s in problems if acc.ended(s)]
+    if ended:
+        text = 'Sign in to %s again: Watched > Connect accounts.' % names(ended)
+    elif problems:
+        text = '%s could not be updated right now.' % names(problems)
+    elif sent:
+        text = 'Saved to %s.' % names(sent)
+    else:
+        return
+    log(text)
+    xbmcgui.Dialog().notification('Lantern', text, xbmcgui.NOTIFICATION_INFO, 4000)
+
+
 def connect():
     """Shows a QR code that opens a page on the phone for account names. True if something was sent."""
     address = phone.local_address(xbmc.getIPAddress())
     if not address:
         xbmcgui.Dialog().ok('Connect accounts', 'This device is not on a home network. You can type the names in Settings > Watch history instead.')
         return False
+
+    helper = lists.helper_address(DATA)
+    services = accounts.available(helper)
 
     def save(names, sent, forget):
         note = ''
@@ -405,7 +465,7 @@ def connect():
         for k, v in names.items():
             ADDON.setSetting(k, v)
         return note
-    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE), bool(lists.helper_address(DATA)))
+    page = phone.Page(address, {k: ADDON.getSetting(k) for k, _ in phone.FIELDS}, save, os.path.exists(MAL_FILE), bool(helper), PhoneSignIn(helper, services) if services else None)
     code = os.path.join(DATA, 'connect-%s.png' % page.token)      # a new name each time, because Kodi keeps old pictures
     try:
         os.makedirs(DATA, exist_ok=True)
@@ -414,7 +474,7 @@ def connect():
         w.page, w.code = page, code
         w.doModal()
         del w
-        return page.done.is_set()
+        return page.done.is_set() or page.changed
     finally:
         page.close()
         if os.path.exists(code):
@@ -654,16 +714,31 @@ class MainWindow(xbmcgui.WindowXML):
 
     def seen(self):
         """Everything on the person's lists, read again if it is over an hour old."""
-        accounts = {s: (ADDON.getSetting(s).strip(), '') for s in ('anilist', 'mal', 'kitsu')}
-        if accounts['mal'][0]:
-            accounts['mal'] = (accounts['mal'][0], ADDON.getSetting('malkey').strip() or lists.helper_address(DATA))
-        accounts['malfile'] = (str(os.path.getmtime(MAL_FILE)) if os.path.exists(MAL_FILE) else '', MAL_FILE)
-        self.history.refresh(accounts)
+        use = {s: (ADDON.getSetting(s).strip(), '') for s in ('anilist', 'mal', 'kitsu')}
+        if use['mal'][0]:
+            use['mal'] = (use['mal'][0], ADDON.getSetting('malkey').strip() or lists.helper_address(DATA))
+        acc = accounts.Accounts(DATA, lists.helper_address(DATA))
+        for s, name in acc.names().items():
+            if use[s][0] == name:
+                use[s] = (name, self.access(acc, s) or use[s][1])
+        if acc.d['waiting']:
+            tell_sent(acc, *acc.flush())
+        use['malfile'] = (str(os.path.getmtime(MAL_FILE)) if os.path.exists(MAL_FILE) else '', MAL_FILE)
+        self.history.refresh(use)
         for p in self.history.problems:
             log(p)
             xbmcgui.Dialog().notification('Lantern', p)
         marked = {i: x for i, x in self.store.d['watched'].items() if adults() or not smart.is_adult(x['media'])}
         return self.history.all(marked)
+
+    @staticmethod
+    def access(acc, service):
+        try:
+            token = acc.use(service, lambda t: t)
+        except (OSError, ValueError, KeyError, accounts.SignIn) as e:
+            log('%s access: %s' % (service, type(e).__name__))
+            return ''       # the public list may still be readable
+        return token if service == 'anilist' else 'Bearer ' + token
 
     def watched_list(self):
         rows = []

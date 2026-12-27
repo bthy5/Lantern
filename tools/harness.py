@@ -6,7 +6,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 sys.path.insert(0, ROOT)
 DATA = tempfile.mkdtemp()
 VIS = {}
-SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': ''}
+SET = {'titles': '0', 'anilist': '', 'spoilers': 'false', 'alerts': 'true', 'updates': 'true', 'adult': 'false', 'mal': '', 'malkey': '', 'kitsu': '', 'report': 'true'}
 CMDS, DIALOG, SHOWN, SENT = [], [], [], []
 
 class LI:
@@ -45,7 +45,7 @@ class Dlg:
     def multiselect(s, h, o, preselect=()): return DIALOG.pop(0)
     def ok(s, h, m): CMDS.append(('ok', h, m))
     def notification(s, *a):
-        assert 'My list' in a[1], a
+        assert re.search('My list|Saved to|could not be updated|Sign in to', a[1]), a
         CMDS.append(a)
 class Prog:
     def create(s, *a): pass
@@ -111,7 +111,7 @@ for i, line in enumerate(RAW.split('\n')):
 
 ADULT = [dict(M[0], id=900 + i, title={'english': 'Adult title %d' % i, 'romaji': None, 'native': None}, genres=['Hentai'], tags=[{'name': t, 'rank': 10, 'isMediaSpoiler': False}]) for i, t in enumerate(['Office Lady', 'Loli', 'Shota'])]
 
-def fake_post(self, q, v):
+def fake_post(self, q, v, token=''):
     assert q.count('{') == q.count('}') and q.count('(') == q.count(')'), q
     if 'MediaListCollection' in q:
         row = lambda i, s, n, p=0: {'status': s, 'score': n, 'progress': p, 'media': dict(M[i - 1], isAdult=False)}

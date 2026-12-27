@@ -31,10 +31,12 @@ class Api:
         os.makedirs(self.cache, exist_ok=True)
         self.lock = threading.Lock()
 
-    def _post(self, query, variables):
+    def _post(self, query, variables, token=''):
         body = json.dumps({'query': query, 'variables': variables}).encode()
         req = urllib.request.Request(URL, body, {'Content-Type': 'application/json', 'Accept': 'application/json',
                                                  'User-Agent': 'Lantern-Kodi/1.0'})
+        if token:
+            req.add_header('Authorization', 'Bearer ' + token)
         for attempt in range(2):
             try:
                 with urllib.request.urlopen(req, timeout=20) as r:
@@ -147,10 +149,10 @@ class Api:
         date = lambda m: tuple((m.get('startDate') or {}).get(k) or 99999 for k in ('year', 'month', 'day'))
         return sorted((m for m in found.values() if (adult or not m.get('isAdult')) and not smart.barred(m)), key=date)
 
-    def anilist_all(self, user):
+    def anilist_all(self, user, token=''):
         q = '''query($u:String){MediaListCollection(userName:$u,type:ANIME,sort:UPDATED_TIME_DESC){
         lists{isCustomList entries{progress status score(format:POINT_100) media{isAdult %s}}}}}''' % CARD
-        data = self.gql(q, {'u': user}, 900)['MediaListCollection']
+        data = (self._post(q, {'u': user}, token) if token else self.gql(q, {'u': user}, 900))['MediaListCollection']
         return [e for l in data['lists'] if not l.get('isCustomList') for e in l['entries']]
 
     def suggested_by_fans(self, media):

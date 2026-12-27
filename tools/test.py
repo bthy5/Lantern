@@ -123,6 +123,59 @@ assert H.SET['anilist'] == 'someone' and len(w.items) == 4 and not [f for f in o
 connect_with('file'); assert [(x[0]['id'], x[1]) for x in w.items] == [(5, 'Watched  90%'), (6, 'On hold')], w.items
 connect_with('forget'); assert not w.items and not os.path.exists(ui.MAL_FILE)
 H.Win.script = lambda d: d.onClick(300); assert ui.connect() is False       # closed without scanning
+# signing in, start to finish, against pretend services
+AC = ui.accounts; web_ = {'log': [], 'mode': 'ok'}; real_call = AC.call
+def pretend(url, data=None, token='', method=None, form=False):
+    web_['log'].append((url, data, token, method)); mode = web_['mode']
+    if url.endswith('/api/login'): return {'mal': True, 'anilist': True}
+    if url.endswith('/api/token'):
+        if 'refresh' in data:
+            if mode == 'gone': raise AC.SignIn()
+            return {'service': 'mal', 'access': 'M2', 'refresh': 'R2', 'expires': 9999}
+        assert data['secret'] and accounts_print(data['secret']) == web_['print']; s = data['signed'].split('.')[0]
+        return {'service': s, 'access': {'mal': 'M1', 'anilist': 'A1'}[s], 'refresh': 'R1' if s == 'mal' else '', 'expires': 9999}
+    if mode == 'off': raise OSError('offline')
+    if url.endswith('users/@me?fields=name'): return {'name': 'malme'}
+    if data and 'Viewer' in str(data.get('query')): return {'data': {'Viewer': {'name': 'someone'}}}
+    if 'my_list_status' in url and token == 'M1' and mode in ('old', 'gone'): raise AC.SignIn()
+    return {}
+import hashlib, base64
+accounts_print = lambda s: base64.urlsafe_b64encode(hashlib.sha256(s.encode()).digest()).decode().rstrip('=')
+AC.call = pretend; LS.helper_address = lambda folder: 'https://h.example'
+def signing(d):
+    here = d.getProperty('address').replace('192.168.1.23', '127.0.0.1'); body = ask(here)[1]
+    links = [UP.parse_qs(UP.urlparse(l.replace('&amp;', '&')).query) for l in H.re.findall('href="(https://h.example/api/login[^"]+)"', body)]
+    assert [l['service'][0] for l in links] == ['anilist', 'mal'] and links[0]['back'][0] == d.getProperty('address'); web_['print'] = links[0]['print'][0]
+    open(OUT + '/phone3.html', 'w').write(body)
+    assert 'did not finish' in ask(here + '?signed=junk')[1] and 'Nothing was connected' in ask(here + '?declined=mal')[1]
+    page_ = ask(here + '?signed=anilist.' + 'a' * 60)[1]; assert 'Signed in to AniList as someone' in page_ and 'Sign in with AniList' not in page_
+    assert 'Signed in to' not in ask(here)[1]
+    ask(here + '?signed=mal.' + 'b' * 60); body = ask(here)[1]; open(OUT + '/phone4.html', 'w').write(body); assert 'signed in as <b>malme' in body and 'Connect by name' not in body
+seen_ = []; real_all = api.Api.anilist_all; api.Api.anilist_all = lambda s, u, t='': seen_.append((u, t)) or real_all(s, u)
+def malweb(url, headers=None): seen_.append((url, headers)); return {'data': [{'node': {'id': 5006}, 'list_status': {'status': 'completed', 'score': 9, 'num_episodes_watched': 24}}]}
+real_get, LS.get_json = LS.get_json, malweb
+click(9000, R['watched']); H.Win.script = signing; w.alive = True; w.getControl(73).pos = 0; w.onClick(73); settle()       # closed without pressing Done: still counts
+assert H.SET['anilist'] == 'someone' and H.SET['mal'] == 'malme' and ('someone', 'A1') in seen_ and any('/@me/' in u and h == {'Authorization': 'Bearer M1'} for u, h in seen_), seen_
+def mark_(m, pick):
+    def go(d): H.DIALOG[:] = [pick]; d.getControl(200).pos = 4; d.onClick(200); time.sleep(.3)
+    web_['log'].clear(); H.CMDS.clear(); H.Win.script = go; w.launch(m); H.Win.script = None; settle()
+    return [x for x in web_['log'] if 'my_list_status' in x[0] or 'SaveMedia' in str(x[1])]
+out_ = mark_(H.M[4], 0); assert out_[0][1]['variables'] == {'id': 5, 'status': 'COMPLETED', 'score': 95, 'seen': 10} and out_[0][2] == 'A1', out_
+assert out_[1] == (AC.MAL + 'anime/5004/my_list_status', {'status': 'completed', 'score': 10, 'num_watched_episodes': 10}, 'M1', 'PATCH') and ('Lantern', 'Saved to AniList and MyAnimeList.') == H.CMDS[-1][:2], H.CMDS
+out_ = mark_(H.M[5], 4); assert 'score' not in out_[0][1]['variables'] and 'score' not in out_[1][1]          # no rating: leaves theirs alone
+assert not mark_(H.M[5], 5) and not mark_(H.ADULT[0], 0)          # removing the mark, and adult titles, send nothing
+out_ = mark_(dict(H.M[6], status='RELEASING', nextAiringEpisode={'episode': 8, 'airingAt': 0}), 1)
+acc_ = AC.Accounts(H.DATA, 'https://h.example')
+acc_.report(dict(H.M[6], status='RELEASING', nextAiringEpisode={'episode': 8}), 80); assert acc_.d['waiting'][0]['seen'] == 7 and not acc_.d['waiting'][0]['done']; acc_.flush()
+web_['mode'] = 'off'; mark_(H.M[7], 0); assert 'could not be updated' in H.CMDS[-1][1] and len(AC.Accounts(H.DATA).d['waiting']) == 2       # offline: waits
+web_['mode'] = 'old'; web_['log'].clear(); click(9000, R['watched']); settle(); acc_ = AC.Accounts(H.DATA)
+assert not acc_.d['waiting'] and acc_.d['signed']['mal']['access'] == 'M2', acc_.d       # sent next time, with renewed access
+acc_.d['signed']['mal']['access'] = 'M1'; acc_.save(); web_['mode'] = 'gone'; mark_(H.M[8], 0); assert 'Sign in to MyAnimeList again' in H.CMDS[-1][1], H.CMDS
+web_['mode'] = 'ok'; H.SET['report'] = 'false'; assert not [x for x in mark_(H.M[9], 0) if '5009' in x[0] or "'id': 10" in str(x[1])]; assert not AC.Accounts(H.DATA).ended('mal'); H.SET['report'] = 'true'
+assert os.stat(H.DATA + '/accounts.json').st_mode & 0o77 == 0
+def leaving(d): assert send(d.getProperty('address').replace('192.168.1.23', '127.0.0.1'), {'kitsu': b'', 'out_mal': b'1', 'out_anilist': b'1', 'file': b''})[0] == 200
+H.Win.script = leaving; w.alive = True; ui.connect(); assert not AC.Accounts(H.DATA).names() and not H.SET['mal'] and not H.SET['anilist']
+AC.call, LS.get_json, api.Api.anilist_all, LS.helper_address = real_call, real_get, real_all, lambda folder: ''; w.store.d['watched'].clear(); H.Win.script = None
 # watched and recommendations
 from resources.lib import lists as LS
 H.Win.script = None; w.alive = True; saved_db = dict(w.store.d['saved']); w.store.d['saved'].clear()

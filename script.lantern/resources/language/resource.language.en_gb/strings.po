@@ -82,3 +82,11 @@ msgstr ""
 msgctxt "#32019"
 msgid "Shows a QR code. Scan it to fill in these names on your phone, on the same Wi-Fi."
 msgstr ""
+
+msgctxt "#32020"
+msgid "Send Mark as watched to my accounts"
+msgstr ""
+
+msgctxt "#32021"
+msgid "Updates AniList and MyAnimeList when you mark a title as watched. Only for accounts you signed in to. Adult titles are never sent."
+msgstr ""

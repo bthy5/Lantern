@@ -205,7 +205,7 @@ e = img(0, 0, 1920, 1080, 'white.png', BG)
 e += img(180, 200, 660, 660, 'round.png', 'FFFFFFFF', 20) + img(200, 220, 620, 620, P('qr'), aspect='keep')
 e += label(920, 200, 860, 64, 'Connect accounts', 'font45', TEXT)
 e += label(920, 290, 860, 330, '1.  Put your phone on the same Wi-Fi as this device.[CR]2.  Scan the code with its camera and open the link.[CR]'
-           '3.  Add your AniList, MyAnimeList or Kitsu list and press Send to TV.[CR][CR]No password or key is needed.', 'font13', TEXT, wrap=True)
+           '3.  Connect AniList, MyAnimeList or Kitsu there.[CR][CR]Lantern never asks for your password.', 'font13', TEXT, wrap=True)
 e += label(920, 640, 860, 36, 'No camera? Type this address in the phone browser:', 'font12', SOFT)
 e += label(920, 680, 860, 44, P('address'), 'font13', TEXT)
 e += label(920, 740, 860, 44, P('status'), 'font13', GLOW)

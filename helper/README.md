@@ -9,4 +9,12 @@ Only the owner of Lantern sets this up, once.
 3. Open the site Vercel gives you. It says Ready and shows its address.
 4. Put that address in [helper-address.txt](https://github.com/bthy5/Lantern/edit/main/helper-address.txt) in the Lantern repository and commit. Every Lantern picks it up by itself, no new version needed.
 
+## Sign-in, so Mark as watched updates AniList and MyAnimeList
+
+1. On MyAnimeList, edit the app and set App Redirect URL to `https://lantern-helper.vercel.app/api/callback`.
+2. On AniList, create a client at [anilist.co/settings/developer](https://anilist.co/settings/developer) with the same redirect URL.
+3. In Vercel, under Settings > Environment Variables, add `MAL_CLIENT_SECRET`, `ANILIST_CLIENT_ID` and `ANILIST_CLIENT_SECRET`, then redeploy.
+
+The site's front page shows which sign-ins are ready. With another address, use that one in both redirect URLs. Tokens are kept only on the person's own Kodi device.
+
 To stop using the helper, empty that file. Lantern goes back to asking for an export file.
