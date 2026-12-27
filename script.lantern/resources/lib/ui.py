@@ -14,6 +14,7 @@ from . import addons
 from . import api as api_mod
 from . import smart
 from . import update
+from . import voice
 
 ADDON = xbmcaddon.Addon()
 PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
@@ -321,6 +322,8 @@ class MainWindow(xbmcgui.WindowXML):
         self.day, self.schedule, self.index = 0, [], smart.Index()
         self.getControl(70).addItems([plain(k.upper()) for k in KEYS])
         self.getControl(76).addItems([plain('Space'), plain('Delete')])
+        self.getControl(78).addItems([plain('Voice search')])
+        self.setProperty('voice', '1' if voice.available() else '')
         background(self.load_index)
         self.go('home')
 
@@ -368,7 +371,7 @@ class MainWindow(xbmcgui.WindowXML):
             self.fill_search_chips()
             self.fill_suggestions()
             self.show_results()
-            self.focus(70)
+            self.focus(78 if self.getProperty('voice') else 70)
         else:
             self.setProperty('title', '  +  '.join(cats) if cats else dict(RAIL)[section])
             self.setProperty('chips', '1')
@@ -584,6 +587,21 @@ class MainWindow(xbmcgui.WindowXML):
         self.token += 1
         background(self.run_search, self.token)
 
+    def voice_search(self):
+        said = voice.ask()
+        if said:
+            self.set_query(said)
+            background(self.focus_results, self.token)
+
+    def focus_results(self, token):
+        """After speaking, move to the first match unless the user has gone elsewhere."""
+        for _ in range(40):
+            time.sleep(.15)
+            if token != self.token or not self.alive or self.getFocusId() != 78:
+                return
+            if self.results:
+                return self.focus(71)
+
     def run_search(self, token):
         """Local titles right away, then AniList once typing pauses."""
         q = self.query.strip()
@@ -681,6 +699,8 @@ class MainWindow(xbmcgui.WindowXML):
             self.set_query(self.query + KEYS[pos])
         elif cid == 76:
             self.set_query(self.query[:-1] if pos else self.query + ' ')
+        elif cid == 78:
+            self.voice_search()
         elif cid == 72:
             self.set_query(self.suggest[pos])
         elif cid == 77:

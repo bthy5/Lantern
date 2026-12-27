@@ -35,6 +35,32 @@ click(9000, R['search'])
 for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
 time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
 H.DIALOG[:] = [2]; click(77, 1); assert not w.results; H.DIALOG[:] = [0]; click(77, 1); assert w.results
+# voice search
+V = ui.voice
+def speak(steps, platform=True):
+    """steps: what the keyboard's text field shows over time. Returns what ask() gives and whether OK was pressed for the user."""
+    st = {'open': False, 'i': -1, 'text': ''}; H.SENT.clear(); H.CMDS.clear(); old = H.x.getInfoLabel, H.x.getCondVisibility, H.x.Keyboard
+    def words(k):
+        if 'Action(VoiceRecognizer)' in H.CMDS and st['i'] < len(steps) - 1: st['i'] += 1
+        st['text'] = steps[st['i']] if st['i'] >= 0 else ''; return st['text']
+    class KB:
+        def __init__(s, *a): pass
+        def doModal(s):
+            st['open'] = True; end = time.time() + 1.2
+            while time.time() < end and not H.SENT: time.sleep(.01)
+            st['open'] = False
+        def isConfirmed(s): return bool(H.SENT)
+        def getText(s): return H.SENT[0][0]
+    H.x.getInfoLabel, H.x.getCondVisibility, H.x.Keyboard = words, lambda c: st['open'] if 'virtualkeyboard' in c else platform, KB
+    try: return V.ask(), H.CMDS.count('Action(VoiceRecognizer)')
+    finally: H.x.getInfoLabel, H.x.getCondVisibility, H.x.Keyboard = old
+assert speak(['', '', 'funny', 'funny isekai']) == ('funny isekai', 1)
+assert speak(['', 'd', 'de', 'dea', 'deat']) == ('', 1) and not H.SENT       # typing: the user presses OK
+assert speak(['', '']) == ('', 1)                                             # nothing heard
+assert V.tidy('Search for Death Note.') == 'Death Note' and V.tidy('Search') == 'Search' and V.tidy('Your Name') == 'Your Name'
+click(9000, R['search']); assert w.foc == 78; V.ask = lambda: 'like death note'; w.onClick(78); time.sleep(1.4)
+assert w.query == 'like death note' and w.results and w.foc == 71; w.getControl(78).pos = 0; shot('6b-voice', 78)
+V.ask = lambda: ''; w.onClick(78); assert w.query == 'like death note'        # backing out keeps the search
 def tw(d):
     H.draw(d, 200, OUT + '/7-title.jpg'); assert [m['id'] for m in d.row] == [2, 3, 4]
     d.getControl(200).pos = 3; d.onClick(200); assert '2' in w.store.d['saved']

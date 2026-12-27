@@ -66,6 +66,7 @@ def jsonrpc(q):
     elif m == 'Input.SendText': SENT.append((p['text'], p['done'])); r = 'OK'
     else: r = {'tvshows': [{'title': 'Frieren: Beyond Journey\u2019s End', 'originaltitle': '', 'tvshowid': 7}]}
     return json.dumps({'result': r})
+x.Keyboard = lambda *a: None
 x.executeJSONRPC, x.Monitor, x.getInfoLabel = jsonrpc, Mon, lambda k: INFO.get(k, '')
 g = types.ModuleType('xbmcgui'); g.ListItem, g.WindowXML, g.WindowXMLDialog, g.Dialog, g.Window, g.DialogProgress = LI, Win, Win, Dlg, Win, Prog
 a = types.ModuleType('xbmcaddon'); a.Addon = Add

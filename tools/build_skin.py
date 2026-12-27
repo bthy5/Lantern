@@ -103,7 +103,7 @@ def to_content(d, ids):
     return ''.join('<on%s condition="Control.IsVisible(%d)">%d</on%s>' % (d, i, i, d) for i in ids)
 
 
-RIGHT = to_content('right', (50, 51, 52, 70, 74))
+RIGHT = to_content('right', (50, 51, 52, 78, 70, 74))
 c += container('list', 9000, 0, 150, 270, 700, 270, 70, RI, RF, RIGHT + nav(up=9000, down=9000))
 c += label(36, 1000, 220, 40, 'Menu key: views', 'font10', 'FF6F8080')
 # header
@@ -159,12 +159,16 @@ key = lambda f: img(3, 3, 64, 58, 'round.png', PANEL, 20) + \
      label(3, 3, 64, 58, '$INFO[ListItem.Label]', 'font13', INK, 'center', vis='Control.HasFocus(70)') +
      label(3, 3, 64, 58, '$INFO[ListItem.Label]', 'font13', TEXT, 'center', vis='!Control.HasFocus(70)')
      if f else label(3, 3, 64, 58, '$INFO[ListItem.Label]', 'font13', TEXT, 'center'))
-c += container('panel', 70, 317, 210, 430, 384, 70, 64, key(0), key(1), nav(left=9000, right=71, up=70, down=76), SE)
+VO = SE + ' + !String.IsEmpty(Window.Property(voice))'      # Android and Google TV only
+mic = lambda f: pill(426, f, 78) + img(74, 13, 32, 32, 'mic.png', GLOW, vis='!Control.HasFocus(78)') + \
+    (img(74, 13, 32, 32, 'mic.png', INK, vis='Control.HasFocus(78)') if f else '')
+c += container('list', 78, 320, 204, 420, 58, 426, 58, mic(0), mic(1), nav(left=9000, right=71, up=78, down=70), VO)
+c += container('panel', 70, 317, 272, 430, 384, 70, 64, key(0), key(1), nav(left=9000, right=71, up=78, down=76), SE)
 wide = lambda f: pill(426, f, 76, align='left')
-c += container('list', 76, 320, 604, 420, 116, 426, 58, wide(0), wide(1), nav(left=9000, right=71, up=70, down=72), SE)
-c += label(324, 740, 400, 36, P('hint'), 'font12', SOFT, vis=SE)
+c += container('list', 76, 320, 664, 420, 116, 426, 58, wide(0), wide(1), nav(left=9000, right=71, up=70, down=72), SE)
+c += label(324, 794, 400, 36, P('hint'), 'font12', SOFT, vis=SE)
 sug = lambda f: pill(426, f, 72, align='left')
-c += container('list', 72, 320, 780, 420, 290, 426, 58, sug(0), sug(1), nav(left=9000, right=71, up=76, down=72), SE)
+c += container('list', 72, 320, 832, 420, 232, 426, 58, sug(0), sug(1), nav(left=9000, right=71, up=76, down=72), SE)
 c += container('panel', 71, 772, 266, 1140, 810, 226, 372, poster(200, 300, 0, 71), poster(200, 300, 1, 71),
                nav(left=70, right=71, up=77, down=71), SE)
 c += container('list', 77, 780, 202, 1130, 60, 262, 60, pill(262, 0, 77), pill(262, 1, 77),
@@ -210,6 +214,22 @@ Image.new('RGBA', (8, 8), 'white').save(os.path.join(MEDIA, 'white.png'))
 rounded(64, 64, 14, 'round.png')
 rounded(400, 600, 24, 'postermask.png')
 rounded(760, 250, 16, 'widemask.png')
+
+
+def mic(size=64, s=4):
+    im = Image.new('L', (size * s, size * s), 0)
+    g, k = ImageDraw.Draw(im), size * s / 64
+    b = lambda *v: tuple(int(x * k) for x in v)
+    g.rounded_rectangle(b(22, 2, 42, 38), int(10 * k), fill=255)
+    g.arc(b(12, 10, 52, 50), 0, 180, fill=255, width=int(5 * k))
+    g.rectangle(b(29.5, 48, 34.5, 58), fill=255)
+    g.rounded_rectangle(b(20, 56, 44, 61), int(2 * k), fill=255)
+    o = Image.new('RGBA', (size, size), (255, 255, 255, 0))
+    o.putalpha(im.resize((size, size), Image.LANCZOS))
+    o.save(os.path.join(MEDIA, 'mic.png'))
+
+
+mic()
 
 
 def fade(name, w, h, fn):

@@ -25,6 +25,10 @@ Lantern checks for a new version each time it opens. You can turn that off in it
 
 Where to watch lists the streaming services for a title and every video add-on installed in Kodi. Other add-ons holds the program and music ones. Pick an add-on and Lantern opens its Search and types the title, going through New search as well where the add-on has one. If an add-on has no Search on its first screen, it opens at the start and Lantern fills in the title when you open a search there.
 
+## Voice search
+
+On Android and Google TV, Search has a Voice search button. Press it and speak a title, a nickname or a description. It uses Kodi's own voice typing, which needs Google's speech input on the device and microphone permission for Kodi.
+
 ## Release a new version
 
 Raise the version in `script.lantern/addon.xml`, run `python3 tools/build_repo.py`, then commit and push.
