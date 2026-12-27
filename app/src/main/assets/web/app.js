@@ -102,10 +102,12 @@ function words(title, value = '', kind = 'text') {      // asks for a name or a 
   return new Promise(yes => {
     let out = null;
     const l = layer(`<form class="menu"><header><h2>${esc(title)}</h2></header><div class="ask"><input data-f value="${esc(value)}" ${kind === 'number' ? 'type="number" inputmode="numeric" min="0"' : 'type="text" maxlength="30"'} enterkeyhint="done"></div><div class="ends"><button type="button" class="btn" data-f>Cancel</button><button class="btn" data-f>Save</button></div></form>`, 'shade');
-    l.gone = () => yes(out);
+    l.gone = () => { if (N && N.typing) N.typing(false); yes(out); };
     $('form', l).onsubmit = e => { e.preventDefault(); out = $('input', l).value; close(l); };
     $('[type=button]', l).onclick = () => close(l);
-    const i = $('input', l); i.focus(); i.select();
+    const i = $('input', l);
+    if (N && N.typing) { i.onfocus = () => N.typing(true); i.onblur = () => N.typing(false); }
+    i.focus(); i.select();
   });
 }
 
@@ -141,7 +143,7 @@ function heading() {
 async function go(section, choice = {}, opts = {}) {
   const mine = ++turn;
   Object.assign(S, { section, choice, items: [], next: 0, rows: [], day: 0, when: 0, page: 1, told: null, days: null, season: '', busy: true, group: opts.keep ? S.group : '' });
-  app.className = `${TV ? 'tv' : 'phone'} ${section === 'home' && TV ? 'home' : ''} size-${boot.settings.size}`;
+  app.className = `${TV ? 'tv' : 'phone'} ${section === 'search' ? 'searching' : ''} ${section === 'home' && TV ? 'home' : ''} size-${boot.settings.size}`;
   frame();
   heading();
   body.onscroll = null; main.scrollTop = 0; body.scrollTop = 0; $('#hero').innerHTML = '';
@@ -162,7 +164,7 @@ async function load(mine, focus) {
     if (first) S.rows = p.rows || [];
     S.rows.forEach(r => note(r.items));
     heading();
-    if (first) draw(p.message, focus);
+    if (first) { draw(p.message, focus); if (S.items.length) console.log(`shown ${S.section} ${S.items.length}`); }
     else { $('.grid', body).insertAdjacentHTML('beforeend', fresh.map(c => card(c)).join('')); $$('.more', body).forEach(x => x.remove()); }
     if (first && S.section === 'home') freshHome(mine);
     if (first && S.section === 'foryou') call('foryou').then(async more => { if (more && mine === turn) { const p = await call('page', { section: 'foryou', choice_: S.choice }); if (mine === turn) added(p.items, p.message); } }).catch(e => S.items.length || trouble(e));
@@ -236,7 +238,8 @@ async function act(a) {
   if (what === 'sort') { const k = (await call('filters', { section: S.section, choice_: S.choice }))[0]; const i = await menu('Sort by', k.options.map(o => ({ label: o.name, on: o.on })), { pos: k.options.findIndex(o => o.on) }); if (i >= 0) { S.choice.sort = k.options[i].value; again(); } }
 }
 async function filters() {
-  let kinds = await call('filters', { section: S.section, choice_: S.choice }), at = 0;
+  const all = async () => { const k = await call('filters', { section: S.section, choice_: S.choice }); return TV ? k : [...k.filter(x => x.kind !== 'cats'), ...k.filter(x => x.kind === 'cats')]; };     // the long one last on a phone
+  let kinds = await all(), at = 0;
   const l = layer(`<div class="menu filter" role="dialog" aria-label="Filter"><header><h2>Filter and sort</h2><span></span></header>${TV ? '<div class="panes"><div class="kinds"></div><div class="opts"></div></div>' : '<div class="items"></div>'}<div class="ends"><button class="btn" data-f data-end="clear">Clear all</button><button class="btn ${TV ? '' : 'main'}" data-f data-end="done">Done</button></div></div>`, 'shade');
   const count = () => { $('header span', l).textContent = S.items.length ? `${S.items.length}${S.next ? '+' : ''} titles` : 'Nothing fits'; if (!TV) $('[data-end=done]', l).textContent = S.items.length ? `Show ${S.items.length}${S.next ? '+' : ''} titles` : 'Nothing fits'; };
   const options = () => { $('.opts', l).innerHTML = kinds[at].options.map((o, i) => `<button class="item" data-f data-k="${at}" data-o="${i}"><span class="txt">${esc(o.name)}</span><span class="val">${o.on ? ico('check') : esc(o.note)}</span></button>`).join(''); };
@@ -250,7 +253,7 @@ async function filters() {
   paint();
   let t;
   const changed = async () => {
-    kinds = await call('filters', { section: S.section, choice_: S.choice });
+    kinds = await all();
     const f = document.activeElement, sel = f && f.dataset.o !== undefined ? `[data-o="${f.dataset.o}"]` : null, y = TV ? $('.opts', l).scrollTop : $('.items', l).scrollTop;
     paint();
     (TV ? $('.opts', l) : $('.items', l)).scrollTop = y;
@@ -315,6 +318,7 @@ window.__voice = said => { if (!said) return; if (S.section !== 'search') return
 
 // ---------- one title ----------
 async function open(id, { surprised } = {}) {
+  if (!cards[id]) try { note([await call('title', { id })]); } catch (e) { return trouble(e); }
   let c = cards[id], again = false, tab = 0;
   const l = layer('', 'title');
   const paint = () => {
@@ -474,7 +478,7 @@ async function yearPage(y = 'usual') {
   const draw = () => {
     note(t.best);
     l.innerHTML = `${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<h2>${t.year ? `Your ${t.year} in anime` : 'All your anime'}</h2><div class="chips" data-row>${t.years.map((x, i) => `<button class="chip${x === t.year ? ' on' : ''}" data-f data-y="${i}">${x || 'All time'}</button>`).join('')}</div>
-      <div class="sum"><div><div class="bigs">${[['hours', t.hours], ['episodes', t.episodes], ['titles', t.titles]].map(([n, v]) => `<div class="big"><b class="num">${v.toLocaleString()}</b>${n}</div>`).join('')}</div><div class="notes">${t.hours >= 48 ? `That is ${(t.hours / 24).toFixed(1)} days without a break.<br>` : ''}${t.busiest ? `Your busiest month was ${t.busiest}.` : ''}</div></div>
+      <div class="sum"><div><div class="bigs">${[['hour', t.hours], ['episode', t.episodes], ['title', t.titles]].map(([n, v]) => `<div class="big"><b class="num">${v.toLocaleString()}</b>${n}${v === 1 ? '' : 's'}</div>`).join('')}</div><div class="notes">${t.hours >= 48 ? `That is ${(t.hours / 24).toFixed(1)} days without a break.<br>` : ''}${t.busiest ? `Your busiest month was ${t.busiest}.` : ''}</div></div>
       <div><h3>What you watched most</h3>${t.genres.map(([g, m, p]) => `<div class="gen-row"><span>${esc(g)}</span><span class="bar"><i style="width:${p * 100}%"></i></span><span class="num">${Math.max(1, Math.round(m / 60))} h</span></div>`).join('') || '<div class="notes">Nothing yet.</div>'}</div></div>
       <h3>Your favorites</h3><div class="line" data-row>${t.best.map(c => card(c)).join('') || '<div class="msg" style="margin:0;text-align:left">Rate titles when you finish them, and your favorites show here.</div>'}</div>`;
     if (TV) light($('.chip.on', l));
@@ -692,19 +696,19 @@ async function update() {
     if (i === 0) N.install(got.path);
   } catch (e) { console.warn('update: ' + e.message); }
 }
+const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.remove(); };
 (async () => {
   try {
     boot = await call('boot');
     pick();
     app.hidden = false;
     history.replaceState({}, '');
-    if (boot.people.length > 1) { const i = await menu('Who is watching?', boot.people.map(p => ({ label: p.name, icon: 'person' })), { pos: boot.people.findIndex(p => p.id === boot.person.id) }); if (i >= 0 && boot.people[i].id !== boot.person.id) boot = await call('people', { act: 'switch', id: boot.people[i].id }); pick(); }
+    if (boot.people.length > 1) { shown(); const i = await menu('Who is watching?', boot.people.map(p => ({ label: p.name, icon: 'person' })), { pos: boot.people.findIndex(p => p.id === boot.person.id) }); if (i >= 0 && boot.people[i].id !== boot.person.id) boot = await call('people', { act: 'switch', id: boot.people[i].id }); pick(); }
     await go('home');
   } catch (e) { trouble(e); }
-  $('#splash').classList.add('off');
-  setTimeout(() => $('#splash').remove(), 400);
+  shown();
   setTimeout(upkeep, 1500);
   setInterval(() => document.hidden || upkeep(), 20 * 60e3);
 })();
-window.lantern = { go, open, act, light, search, connect };       // for the checks
+window.lantern = { go, open, act, light, search, connect, toast };       // for Android and the checks
 })();

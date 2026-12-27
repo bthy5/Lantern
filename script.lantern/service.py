@@ -1,4 +1,5 @@
 """Keeps the title index and Home fresh, announces new episodes of saved titles, and notes episodes as they are watched."""
+import json
 import threading
 import time
 import traceback
@@ -17,6 +18,7 @@ from resources.lib import lists
 from resources.lib import people
 from resources.lib import progress
 from resources.lib import smart
+from resources.lib import swap
 from resources.lib import track
 
 LOOK, ROUND = 2, 900        # seconds between looks at the player, and between rounds of upkeep
@@ -116,8 +118,26 @@ def told(media, ep, done):
     threading.Thread(target=attempt, args=('Accounts', send), daemon=True).start()
 
 
+class Ear(xbmc.Monitor):
+    """Hears the Lantern app on this device say what was watched there, and answers with what was watched here."""
+
+    def onNotification(self, sender, method, data):
+        if sender != 'lantern.app' or not method.endswith('lantern.seen'):
+            return
+        attempt('App', self.answer, data)
+
+    @staticmethod
+    def answer(data):
+        folder, everyone, told = mine(), people.People(base()), json.loads(data)
+        p, same = progress.Progress(folder), swap.same_person(everyone, told)
+        said = swap.brief(everyone, p.d['eps'] if same else {})
+        xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'JSONRPC.NotifyAll', 'params': {'sender': 'lantern', 'message': 'lantern.answer', 'data': said}}))
+        if same:
+            p.change(lambda d: swap.merge(d['eps'], told.get('eps')))
+
+
 def main():
-    api, mon = api_mod.Api(base()), xbmc.Monitor()
+    api, mon = api_mod.Api(base()), Ear()
     tracker, begun, last, busy = track.Tracker(mine, pool, told, log), time.time(), time.time(), None
     due = begun + 20
     api.tidy()

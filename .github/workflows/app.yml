@@ -1,15 +1,19 @@
+# Builds the Android app from the same version as the Kodi add-on, tries it on a pretend phone, and on main publishes it
+# as a release. The app on people's devices looks at the latest release to update itself.
 name: Android app
 on:
   push:
     branches: [main, app]
-    paths: ['app/**', 'script.lantern/**', '.github/workflows/app.yml']
+    paths: ['app/**', 'script.lantern/**', '.github/workflows/app.yml', 'tools/app_smoke.sh']
   workflow_dispatch:
 permissions: { contents: write }
-concurrency: { group: app, cancel-in-progress: false }
+concurrency: { group: 'app-${{ github.ref }}', cancel-in-progress: true }
+env:
+  SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
 jobs:
-  build:
+  app:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -18,9 +22,52 @@ jobs:
         with: { python-version: '3.11' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
+      - name: Signing key
+        # Made once, on the first run after SIGNING_PASSWORD has been added under Settings > Secrets. The file is locked with
+        # that password. Every later version must be signed with the same key, so neither may be lost or changed.
+        if: github.ref == 'refs/heads/main' && env.SIGNING_PASSWORD != ''
+        run: |
+          if [ ${#SIGNING_PASSWORD} -lt 20 ]; then echo "::error::SIGNING_PASSWORD must have at least 20 characters"; exit 1; fi
+          if [ ! -f app/lantern.p12 ]; then
+            keytool -genkeypair -keystore app/lantern.p12 -storetype PKCS12 -alias lantern -keyalg RSA -keysize 4096 -validity 20000 \
+              -dname "CN=Lantern" -storepass:env SIGNING_PASSWORD -keypass:env SIGNING_PASSWORD
+            git config user.name lantern-build; git config user.email actions@users.noreply.github.com
+            git add app/lantern.p12; git commit -m "Add the app's signing key, locked with SIGNING_PASSWORD"; git push
+          fi
       - name: Build
         run: |
           set -o pipefail
           gradle -p app assembleRelease --no-daemon --console=plain 2>&1 | tee build.log || {
             grep -nE "error:|FAILURE|What went wrong|Exception|> .*(not|fail|Could)" -A3 build.log | head -40 | while read -r l; do echo "::error::$l"; done; exit 1; }
-      - run: ls -la app/build/outputs/apk/release
+          cp app/build/outputs/apk/release/app-release.apk lantern.apk; ls -la lantern.apk
+      - name: Allow the pretend phone to run fast
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Try it on a pretend phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim', script: bash tools/app_smoke.sh }
+      - name: Keep the pictures
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          mkdir -p shots; cp build.log shots/ || true; cd shots; git init -q -b app-test; git config user.name lantern-build; git config user.email actions@users.noreply.github.com
+          git add -A; git commit -qm "Pictures from the pretend phone"; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" app-test
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && env.SIGNING_PASSWORD != ''
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          python3 - <<'P'
+          import hashlib, json, os, re
+          x = open('script.lantern/addon.xml', encoding='utf-8').read(); v = re.search(r'name="Lantern" version="([\d.]+)"', x).group(1)
+          notes = re.search(r'<news>%s: (.*)' % re.escape(v), x).group(1).replace('</news>', '')
+          b = open('lantern.apk', 'rb').read()
+          json.dump({'version': v, 'notes': notes, 'size': len(b), 'sha256': hashlib.sha256(b).hexdigest()}, open('lantern.json', 'w'))
+          open('notes.md', 'w').write(notes + '\n\nInstall `lantern.apk` on Android 7 or later: phones, tablets, Android TV and Google TV. After that it updates itself. The Kodi add-on updates through its repository.\n')
+          open(os.environ['GITHUB_ENV'], 'a').write('V=%s\n' % v)
+          P
+          . /dev/stdin <<< "$(grep ^V= $GITHUB_ENV)"
+          gh release view "v$V" >/dev/null 2>&1 && { echo "v$V is out already"; exit 0; }
+          gh release create "v$V" lantern.apk lantern.json --title "Lantern $V" --notes-file notes.md --latest
+      - name: Say what is missing
+        if: github.ref == 'refs/heads/main' && env.SIGNING_PASSWORD == ''
+        run: echo "::warning::The app was built but not published. Add a secret called SIGNING_PASSWORD under Settings > Secrets and variables > Actions, then run this again."

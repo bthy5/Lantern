@@ -593,6 +593,14 @@ def episode(seen, done=False, **have):
 log_ = []; a1, a2 = episode(3); assert a1 == {'status': 'watching', 'num_watched_episodes': 3} and a2['variables'] == {'id': 5, 'status': 'CURRENT', 'seen': 3}, (a1, a2)
 assert episode(10, True)[0]['status'] == 'completed' and episode(3, status='completed', num_episodes_watched=10, progress=10) == [] and episode(3, status='watching', num_episodes_watched=5, progress=5) == []
 AC.call = real_call
+# the app on the same device
+from resources.lib import swap as SW
+class P1: now = {'name': 'Me'}; d = {'list': [1]}
+class P2: now = {'name': 'Kai'}; d = {'list': [1, 2]}
+m1, m2 = H.M[0], H.M[1]; mine_ = {'1': {'media': m1, 'seen': 5, 'at': 10, 'part': {'ep': 6, 'left': 3}, 'addon': 'a'}}
+assert SW.merge(mine_, {'1': {'media': m1, 'seen': 6, 'at': 20}, '2': {'media': m2, 'seen': 1, 'at': 5}, 'x': 3, '9': {'media': m1}}) and mine_['1']['seen'] == 6 and mine_['1']['addon'] == 'a' and mine_['1']['part'] is None and set(mine_) == {'1', '2'}
+assert not SW.merge(mine_, {'1': {'media': m1, 'seen': 4, 'at': 5}}) and SW.merge(mine_, {'1': {'media': m1, 'seen': 2, 'at': 30, 'said': True}}) and mine_['1']['seen'] == 2       # a correction may go down
+b_ = SW.brief(P1, mine_); assert SW.same_person(P1, b_) and not SW.same_person(P2, b_) and SW.same_person(P2, dict(b_, who='kai', alone=False)) and list(b_['eps']) == ['1', '2'] and 'addon' not in b_['eps']['1']
 # the background service, loaded
 import importlib.util; sp = importlib.util.spec_from_file_location('service', H.ROOT + '/service.py'); SV = importlib.util.module_from_spec(sp); sp.loader.exec_module(SV)
 # only dubs, on every page until it is taken off
@@ -631,7 +639,10 @@ H.DIALOG[:] = [4, 0, False, 4, 0, True, -1]; assert w.other_people() is False an
 H.SET.update(kitsu='', adult='false'); w.store = ui.Store(); w.store.d['watched'].clear(); w.store.save(); os.remove(H.DATA + '/people.json')
 # the background service
 H.SET['anilist'] = 'someone'; SV.prepare(H.DATA + '/', w.api); assert os.path.exists(H.DATA + '/foryou.json') and api.read_json(H.DATA + '/home.json')['cards']; H.SET['anilist'] = ''
-assert len(SV.pool()) >= 22; H.CMDS.clear(); SV.told(H.M[0], 3, False); assert H.CMDS[-1][1] == 'Episode 3 seen'
+assert len(SV.pool()) >= 22; rp_ = []; H.x.executeJSONRPC, keep_rpc = lambda q: rp_.append(json.loads(q)) or '{}', H.x.executeJSONRPC; SV.Ear().onNotification('lantern.app', 'Other.lantern.seen', json.dumps(b_)); H.x.executeJSONRPC = keep_rpc
+assert rp_[0]['params']['message'] == 'lantern.answer' and PR.Progress(H.DATA).get(m1)['seen'] == 2; os.remove(H.DATA + '/progress.json')
+ui.straight, keep_st = lambda m, e: (lambda *a: calls_.append(m['id'])), ui.straight; calls_.clear(); ui.watch_from_app(3); ui.straight = keep_st; assert calls_ == [3], calls_
+H.CMDS.clear(); SV.told(H.M[0], 3, False); assert H.CMDS[-1][1] == 'Episode 3 seen'
 for f_ in ('foryou.json', 'home.json', 'history.json'): os.path.exists(H.DATA + '/' + f_) and os.remove(H.DATA + '/' + f_)
 # the whole way round: Lantern, an add-on, and back to the same page and title
 api.Api._post = H.fake_post; ui.panels.choose = H.choose; H.SET['updates'] = 'false'; H.MENU[:] = []; seen_w = []

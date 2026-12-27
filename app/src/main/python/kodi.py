@@ -39,35 +39,18 @@ class Line:
         self.s.close()
 
 
-def swap(eps):
-    """Sends the episodes seen here and returns those seen in Kodi, or None if Kodi is not running or has no Lantern."""
+def swap(told):
+    """Tells Kodi what has been seen here and returns what it says back, or None if Kodi is not running or has no Lantern."""
     try:
         line = Line(.6)
     except OSError:
         return None
     try:
-        brief = {i: {k: r.get(k) for k in ('seen', 'at', 'media', 'said') if r.get(k) is not None} for i, r in sorted(eps.items(), key=lambda x: -(x[1].get('at') or 0))[:60] if r.get('media')}
-        line.ask('JSONRPC.NotifyAll', sender='lantern.app', message='episodes', data=brief)
-        got = line.hear(lambda m: m.get('method', '').endswith('lantern.episodes'), 4)
+        line.ask('JSONRPC.NotifyAll', sender='lantern.app', message='lantern.seen', data=told)
+        got = line.hear(lambda m: str(m.get('method', '')).endswith('lantern.answer'), 4)
         return (got.get('params') or {}).get('data') if got else None
     finally:
         line.close()
-
-
-def merge(mine, theirs):
-    """The newer word on each title wins, and nobody loses episodes to an older one."""
-    for i, r in (theirs or {}).items():
-        have = mine.get(i)
-        if not isinstance(r, dict) or not isinstance(r.get('media'), dict) or not str(i).isdigit():
-            continue
-        if not have:
-            mine[i] = dict(r, seen=int(r.get('seen') or 0), at=float(r.get('at') or 0))
-        elif (r.get('at') or 0) > (have.get('at') or 0):
-            have.update(seen=int(r.get('seen') or 0) if r.get('said') else max(int(r.get('seen') or 0), have.get('seen') or 0), at=r['at'])
-            if (have.get('part') or {}).get('ep', 0) <= have['seen']:
-                have['part'] = None
-        elif (r.get('seen') or 0) > (have.get('seen') or 0) and not have.get('said'):
-            have['seen'] = int(r['seen'])
 
 
 def watch(i, wait=45):

@@ -20,8 +20,11 @@ const NATIVE = `window.__opened=[];window.LanternNative={call(i,m,a){fetch('/cal
   const hold = async p => { await p.evaluate(() => { __key('ok', true, false); }); await p.waitForTimeout(650); await p.evaluate(() => __key('ok', false, false)); await p.waitForTimeout(250); };
   const text = (p, s) => p.$eval(s, e => e.innerText.replace(/\n+/g, '\n'));
 
+  const only = process.argv[3];     // tv or phone, or both
+  let p;
+  if (only !== 'phone') {
   // ---------- the TV, with nothing but the remote ----------
-  const s1 = await start(8391); let p = await make(8391, true);
+  const s1 = await start(8391); p = await make(8391, true);
   await p.waitForTimeout(2500); assert.equal((await at(p)).cls.includes('card'), true); await shot(p, 'tv-1-home-first');
   await press(p, 'down'); await press(p, 'right', 'right'); let a = await at(p); assert.equal(a.id, '3', JSON.stringify(a));
   await press(p, 'ok'); await p.waitForTimeout(700); assert.match(await text(p, '.title h2'), /Attack on Titan Season 2/); assert.match(await text(p, '.title .meta'), /Sub only/); await shot(p, 'tv-2-title');
@@ -36,20 +39,22 @@ const NATIVE = `window.__opened=[];window.LanternNative={call(i,m,a){fetch('/cal
   await p.evaluate(() => fetch('/call', { method: 'POST', body: JSON.stringify(['test_age', {}]) })); await p.evaluate(() => { __resume(); }); await p.waitForTimeout(600);
   assert.match(await text(p, '.menu'), /What did you watch in Crunchyroll\?\nEpisode 1\nUp to episode 2/); await shot(p, 'tv-5-back'); await press(p, 'down', 'ok'); await p.waitForTimeout(700);
   assert.match(await text(p, '.title .btns'), /Watch episode 3/); assert.match(await text(p, '.title .state'), /seen 2 of 28/); await press(p, 'back'); await p.waitForTimeout(900);
-  assert.match(await text(p, '.row'), /Continue watching/); await p.evaluate(() => lantern.light(document.querySelector('.card'))); await shot(p, 'tv-6-home');
+  assert.match(await text(p, '.row'), /Continue watching/); await p.evaluate(() => { lantern.light(document.querySelector('.card')); }); await shot(p, 'tv-6-home');
   // the menu on the left, categories, filters
   await press(p, 'back'); a = await at(p); assert.equal(a.text, 'Home'); await press(p, 'left'); a = await at(p); assert.equal(a.text, 'Settings'); await shot(p, 'tv-7-settings-button'); await press(p, 'ok'); await p.waitForTimeout(300); await shot(p, 'tv-8-settings'); assert.match(await text(p, '.menu'), /Who is watching/); await press(p, 'back', 'right', 'down', 'down', 'down', 'ok'); await p.waitForTimeout(700); await shot(p, 'tv-9-categories');
   await press(p, 'ok'); await p.waitForTimeout(700); assert.equal(await text(p, 'h1'), 'Isekai'); assert.equal(await p.$$eval('.card', x => x.length), 5); await press(p, 'up'); a = await at(p); assert.equal(a.act, 'filter', JSON.stringify(a)); await press(p, 'ok'); await p.waitForTimeout(400);
   await press(p, 'down', 'down', 'right'); a = await at(p); assert.equal(a.text, 'Either'); await press(p, 'down', 'ok'); await p.waitForTimeout(1200); assert.equal(await p.$$eval('.card', x => x.length), 3); await shot(p, 'tv-10-filter'); a = await at(p); assert.match(a.text, /Dubbed in English/); await press(p, 'left'); a = await at(p); assert.match(a.text, /Dub or sub/, JSON.stringify(a)); await press(p, 'back');
   await press(p, 'back'); await p.waitForTimeout(500); assert.equal(await text(p, 'h1'), 'Categories');
   // search by the letters on screen, and by voice
-  await p.evaluate(() => lantern.go('search')); await p.waitForTimeout(500); await p.evaluate(() => lantern.light([...document.querySelectorAll('[data-key]')].find(b => b.dataset.key === 's'))); await press(p, 'ok'); a = await at(p); assert.equal(a.text, 'S'); await p.evaluate(() => lantern.search('slime', true)); await p.waitForTimeout(1100); assert.match(await text(p, '#got'), /Reincarnated as a Slime/); await shot(p, 'tv-11-search');
+  await p.evaluate(() => { lantern.go('search'); }); await p.waitForTimeout(500); await p.evaluate(() => { lantern.light([...document.querySelectorAll('[data-key]')].find(b => b.dataset.key === 's')); }); await press(p, 'ok'); a = await at(p); assert.equal(a.text, 'S'); await p.evaluate(() => { lantern.search('slime', true); }); await p.waitForTimeout(1100); assert.match(await text(p, '#got'), /Reincarnated as a Slime/); await shot(p, 'tv-11-search');
   await press(p, 'right', 'right', 'right', 'right', 'right', 'right'); a = await at(p); assert.ok(a.cls.includes('card') || a.act, JSON.stringify(a)); await p.evaluate(() => LanternNative.voice()); await p.waitForTimeout(1100); a = await at(p); assert.equal(a.text.includes('Death Note'), true, JSON.stringify(a));
   // surprise me, the year, people
-  await p.evaluate(() => lantern.go('home')); await p.waitForTimeout(700); await p.evaluate(() => lantern.act('surprise')); await p.waitForTimeout(300); await shot(p, 'tv-12-mood'); await press(p, 'ok'); await p.waitForTimeout(300); await press(p, 'ok'); await p.waitForTimeout(900); const first = await text(p, '.title h2'); await press(p, 'right'); assert.match((await at(p)).text, /Another one/); await press(p, 'ok'); await p.waitForTimeout(900); assert.notEqual(await text(p, '.title h2'), first); await press(p, 'back');
-  await p.evaluate(() => lantern.go('watched')); await p.waitForTimeout(700); await p.evaluate(() => lantern.act('year')); await p.waitForTimeout(600); await shot(p, 'tv-13-year'); assert.match(await text(p, '.bigs'), /episodes/); await press(p, 'back');
+  await p.evaluate(() => { lantern.go('home'); }); await p.waitForTimeout(700); await p.evaluate(() => { lantern.act('surprise'); }); await p.waitForTimeout(300); await shot(p, 'tv-12-mood'); await press(p, 'ok'); await p.waitForTimeout(300); await press(p, 'ok'); await p.waitForTimeout(900); const first = await text(p, '.title h2'); await press(p, 'right'); assert.match((await at(p)).text, /Another one/); await press(p, 'ok'); await p.waitForTimeout(900); assert.notEqual(await text(p, '.title h2'), first); await press(p, 'back');
+  await p.evaluate(() => { lantern.go('watched'); }); await p.waitForTimeout(700); await p.evaluate(() => { lantern.act('year'); }); await p.waitForTimeout(600); await shot(p, 'tv-13-year'); assert.match(await text(p, '.bigs'), /episodes/); await press(p, 'back');
   await p.evaluate(() => { lantern.connect(); }); await p.waitForSelector('.scan'); await shot(p, 'tv-14-connect'); await press(p, 'back'); await p.waitForTimeout(500);
   await p.close(); s1.kill();
+  }
+  if (only !== 'tv') {
 
   // ---------- a phone, by touch ----------
   const s2 = await start(8392); p = await make(8392, false); await p.waitForTimeout(2500); await shot(p, 'phone-1-home');
@@ -61,9 +66,11 @@ const NATIVE = `window.__opened=[];window.LanternNative={call(i,m,a){fetch('/cal
   await p.tap('.seg [data-go=categories]'); await p.waitForTimeout(700); await shot(p, 'phone-8-categories'); await p.tap('.seg [data-go=calendar]'); await p.waitForTimeout(600);
   await p.tap('#tabs [data-go=search]'); await p.waitForTimeout(300); await p.fill('#q', 'funny isekai'); await p.waitForTimeout(1300); assert.match(await text(p, '#got'), /KONOSUBA/); assert.equal(await p.evaluate(() => document.activeElement.id), 'q', 'the keyboard stays up'); await shot(p, 'phone-9-search');
   await p.tap('#tabs [data-go=mylist]'); await p.waitForTimeout(600); assert.equal(await p.$$eval('.card', x => x.length), 1); await p.evaluate(() => document.querySelector('.card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))); await p.waitForTimeout(500); await shot(p, 'phone-10-hold'); await p.touchscreen.tap(200, 60); await p.waitForTimeout(400); assert.equal(await p.$('.menu'), null, 'touching beside a menu closes it');
-  await p.tap('[data-set]'); await p.waitForTimeout(500); await shot(p, 'phone-11-settings'); await p.goBack(); await p.waitForTimeout(400); await p.tap('.seg [data-go=watched]'); await p.waitForTimeout(500); await p.tap('[data-act=year]'); await p.waitForTimeout(700); await shot(p, 'phone-12-year'); await p.goBack(); await p.waitForTimeout(400);
+  await p.tap('#head [data-set]'); await p.waitForTimeout(500); await shot(p, 'phone-11-settings'); await p.goBack(); await p.waitForTimeout(400); await p.tap('.seg [data-go=watched]'); await p.waitForTimeout(500); await p.tap('[data-act=year]'); await p.waitForTimeout(700); await shot(p, 'phone-12-year'); await p.goBack(); await p.waitForTimeout(400);
   // another person starts with nothing
   await p.evaluate(() => fetch('/call', { method: 'POST', body: JSON.stringify(['people', { act: 'add', name: 'Kai' }]) })); await p.reload(); await p.waitForSelector('.menu'); await shot(p, 'phone-13-who'); await p.tap('.item:nth-child(2)'); await p.waitForTimeout(1500); await p.tap('#tabs [data-go=mylist]'); await p.waitForTimeout(600); assert.equal(await p.$$eval('.card', x => x.length), 0);
-  s2.kill(); await b.close();
+  s2.kill();
+  }
+  await b.close();
   assert.deepEqual(errors, []); console.log('app screens passed'); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

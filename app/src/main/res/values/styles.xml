@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wall">#10191C</color>
+    <style name="Lantern" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wall</item>
+        <item name="android:colorAccent">#FFB454</item>
+        <item name="android:statusBarColor">@color/wall</item>
+        <item name="android:navigationBarColor">#0B1214</item>
+    </style>
+</resources>

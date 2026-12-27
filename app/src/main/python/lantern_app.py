@@ -11,7 +11,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-from lantern import accounts, choice, dubs, foryou, home, lists, people, phone, playing, progress, qr, smart, year
+from lantern import accounts, choice, dubs, foryou, home, lists, people, phone, playing, progress, qr, smart, swap, year
 from lantern import api as api_mod
 
 import kodi
@@ -592,11 +592,13 @@ class App:
     # ----- Kodi on the same device -----
     def with_kodi(self):
         """Swaps episodes seen with Lantern in Kodi, if Kodi is running here."""
-        theirs = kodi.swap(self.progress.d['eps'])
-        if theirs:
-            self.progress.change(lambda d: kodi.merge(d['eps'], theirs))
-            self.know()
-        return bool(theirs)
+        everyone = people.People(self.base)
+        told = kodi.swap(swap.brief(everyone, self.progress.d['eps']))
+        if not isinstance(told, dict) or not swap.same_person(everyone, told):
+            return False
+        changed = self.progress.change(lambda d: swap.merge(d['eps'], told.get('eps')))
+        self.know()
+        return changed
 
     def do_kodi(self, id):
         """Kodi has been opened: hands it the title. False if it could not be reached."""

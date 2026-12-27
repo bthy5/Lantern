@@ -1795,6 +1795,20 @@ class MainWindow(xbmcgui.WindowXML):
         self.close()
 
 
+def watch_from_app(i):
+    """The Lantern app on this device sends a title over, to be opened in one of Kodi's add-ons."""
+    if xbmcgui.Window(10000).getProperty('lantern.open'):
+        return tell('Close Lantern in Kodi first, then try again.')
+    try:
+        got = [m for adult in ((False, True) if adults() else (False,)) for m in api_mod.Api(BASE).page(ttl=86400, id_in=[i], adult=adult)[0]]
+    except api_mod.ApiError as e:
+        return tell(str(e))
+    if got:
+        cmd = straight(got[0], how_far(got[0])) or watch(got[0], Store())
+        if cmd:
+            cmd()
+
+
 def run():
     home = xbmcgui.Window(10000)
     if home.getProperty('lantern.open'):
