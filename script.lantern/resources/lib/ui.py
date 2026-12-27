@@ -14,6 +14,7 @@ from . import accounts
 from . import addons
 from . import api as api_mod
 from . import choice
+from . import dubs
 from . import foryou
 from . import home
 from . import lists
@@ -34,6 +35,7 @@ PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
 BASE = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
 DATA = people.People(BASE).folder()     # the files of whoever is watching
 MAL_FILE = foryou.mal_file(DATA)
+DUBS = dubs.Dubs(BASE)
 READING = threading.RLock()             # held while lists are being read, so nobody takes over halfway
 BACK, MENU = (9, 10, 92), 117
 FORMAT = {'TV': 'TV', 'TV_SHORT': 'Short', 'MOVIE': 'Movie', 'OVA': 'OVA', 'ONA': 'Web', 'SPECIAL': 'Special', 'MUSIC': 'Music'}
@@ -45,6 +47,7 @@ TITLE = {k: n for k, n, _ in RAIL}
 VIEWS = [('Showcase', 'showcase', 'One title large, with its story'), ('Poster grid', 'grid', 'Seven to a row'), ('Large posters', 'large', 'Five to a row, easy to see from the sofa'),
          ('Small posters', 'small', 'Ten to a row, for long lists'), ('Posters with details', 'details', 'The story of the one in focus beside them'),
          ('Wide cards', 'cards', 'Landscape pictures with the name on them'), ('List with details', 'list', 'Names in full, one under the other')]
+REMEMBERED = {'unseen': 'hide_seen', 'voice': 'voice'}      # filters that stay on from page to page
 SLOTS = (61, 62, 63)        # the rows above Trending on Home
 VIEW_ID = {'showcase': 52, 'grid': 50, 'list': 51, 'large': 53, 'small': 54, 'details': 55, 'cards': 56}
 VIEW_SETTING = {'1': 'showcase', '2': 'grid', '3': 'list', '4': 'large', '5': 'small', '6': 'details', '7': 'cards'}
@@ -137,7 +140,7 @@ def clock(t):
     return time.strftime('%I:%M %p', t).lstrip('0')
 
 
-def meta_of(m):
+def meta_of(m, voice=True):
     bits = [FORMAT.get(m.get('format'), '')]
     if smart.year_of(m):
         bits.append(str(smart.year_of(m)))
@@ -147,6 +150,8 @@ def meta_of(m):
         bits.append('%d min' % m['duration'])
     if m.get('averageScore'):
         bits.append('%d%%' % m['averageScore'])
+    if voice:
+        bits.append(dubs.LONG[DUBS.state(m)])
     return '  \u00b7  '.join(b for b in bits if b)
 
 
@@ -167,8 +172,8 @@ def pictures(m):
 def item(m, badge='', mark=''):
     li = xbmcgui.ListItem(title_of(m), offscreen=True)
     li.setArt(pictures(m))
-    li.setProperties({'id': str(m['id']), 'meta': meta_of(m), 'genres': '  \u00b7  '.join((m.get('genres') or [])[:5]),
-                      'plot': plot_of(m), 'badge': badge, 'mark': glyph(mark)})
+    li.setProperties({'id': str(m['id']), 'meta': meta_of(m), 'brief': meta_of(m, False), 'genres': '  \u00b7  '.join((m.get('genres') or [])[:5]),
+                      'plot': plot_of(m), 'dub': dubs.SHORT[DUBS.state(m)], 'badge': badge, 'mark': glyph(mark)})
     return li
 
 
@@ -799,6 +804,7 @@ class MainWindow(xbmcgui.WindowXML):
         self.getControl(78).addItems([plain('Voice search', 'mic')])
         self.getControl(9001).addItems([plain('Settings', 'gear')])
         self.setProperty('voice', '1' if voice.available() else '')
+        background(self.load_dubs)
         if self.resume:
             return self.come_back(self.resume)
         background(self.load_index)
@@ -875,9 +881,10 @@ class MainWindow(xbmcgui.WindowXML):
             log(str(e))
         finally:
             self.setProperty('busy', '')
-        rows, had = foryou.Saved(DATA, ADDON.getSetting).rows, []
+        suits = lambda m: DUBS.suits(m, self.choice.d['voice'])
+        rows, pool, had = [x for x in foryou.Saved(DATA, ADDON.getSetting).rows if suits(x[0])], [m for m in self.index.media.values() if suits(m)], []
         while self.alive:
-            m = foryou.surprise(rows, self.index.media.values(), self.entries, foryou.MOODS[i][2], foryou.TIMES[j][2], had)
+            m = foryou.surprise(rows, pool, self.entries, foryou.MOODS[i][2], foryou.TIMES[j][2], had)
             if not m:
                 return xbmcgui.Dialog().ok('Surprise me', 'That was everything that fits.' if had else 'Nothing fits that. Try another mood or length.')
             had.append(m['id'])
@@ -900,7 +907,7 @@ class MainWindow(xbmcgui.WindowXML):
     def fill_rows(self):
         """Continue watching and the others, from what is known already. Returns how many rows there are."""
         self.mine = self.my_rows() if self.section == 'home' else {}
-        rows_here = self.section == 'home' and self.view == 'showcase' and not self.choice.tokens()
+        rows_here = self.section == 'home' and self.view == 'showcase' and not self.narrowed()
         self.slots = [(k, n) for k, n in home.ROWS if self.mine.get(k)] if rows_here else []
         for n, cid in enumerate(SLOTS):
             box = self.getControl(cid)
@@ -918,6 +925,10 @@ class MainWindow(xbmcgui.WindowXML):
                 box.selectItem(min(pos, len(rows) - 1))
         self.setProperty('rows', str(len(self.slots)))
         return len(self.slots)
+
+    def narrowed(self):
+        """Whether filters are on that the person set just now, not ones Lantern remembers."""
+        return any(k not in REMEMBERED for k, _, _ in self.choice.tokens())
 
     def slot_of(self, cid):
         """Which of Home's rows this is, or an empty string."""
@@ -950,7 +961,7 @@ class MainWindow(xbmcgui.WindowXML):
 
     def personal(self):
         """The same titles for the views without rows: they go first."""
-        if self.section != 'home' or self.view == 'showcase' or self.choice.tokens():
+        if self.section != 'home' or self.view == 'showcase' or self.narrowed():
             return []
         out, have = [], set()
         for k, _ in home.ROWS:
@@ -967,6 +978,13 @@ class MainWindow(xbmcgui.WindowXML):
             self.command = cmd
             return self.quit()
         self.watch_now(media)
+
+    def load_dubs(self):
+        """The list of dubbed titles. The first time, the labels appear as soon as it is here."""
+        had = bool(DUBS.load().dub)
+        if DUBS.refresh() and not had and self.alive and not self.panel and self.section != 'search' and self.has_views:
+            self.fill_rows()
+            self.render(select=max(0, self.getControl(VIEW_ID[self.view]).getSelectedPosition()))
 
     def load_index(self):
         self.index.add(self.api.load_index())
@@ -1123,8 +1141,9 @@ class MainWindow(xbmcgui.WindowXML):
         fixed = ('unseen',) if first else ()      # your own lists are not thinned out by what you have seen
         self.choice = choice.Choice(first, None, cats, adults(), fixed) if first else \
             choice.Choice(sort='TRENDING_DESC' if section == 'home' else 'POPULARITY_DESC', cats=cats, adult=adults())
-        if not first and self.store.d.get('hide_seen'):
-            self.choice.d['unseen'] = True
+        for k, kept in REMEMBERED.items():
+            if self.store.d.get(kept) and (not first or k == 'voice' and section == 'foryou'):
+                self.choice.d[k] = self.store.d[kept]
         self.know()
         self.items = []
         self.setProperty('message', '')
@@ -1283,9 +1302,10 @@ class MainWindow(xbmcgui.WindowXML):
         if self.section == 'search':
             self.fill_chips()
             return self.show_results()
-        if bool(self.choice.d['unseen']) != bool(self.store.d.get('hide_seen')) and 'unseen' not in self.choice.fixed:
-            self.store.d['hide_seen'] = bool(self.choice.d['unseen'])      # remembered, unlike the others
-            self.store.save()
+        for k, kept in REMEMBERED.items():
+            if (self.choice.d[k] or False) != (self.store.d.get(kept) or False) and k not in self.choice.fixed and self.section not in ('mylist', 'watched'):
+                self.store.d[kept] = self.choice.d[k] or False
+                self.store.save()
         if self.section == 'categories' and not self.cats and not self.panel and not self.choice.tokens():
             return self.go('categories')        # the last category was taken off
         self.show_title()
@@ -1345,7 +1365,8 @@ class MainWindow(xbmcgui.WindowXML):
             else:
                 season = season_of(self.when) if self.section == 'season' else None
                 drop = {int(i) for i in self.done} if self.choice.d['unseen'] else ()
-                got, page, more = self.api.browse(self.next_page, self.cats, self.filters, self.sort, season, drop)
+                voice = self.choice.d['voice']
+                got, page, more = self.api.browse(self.next_page, self.cats, self.filters, self.sort, season, drop, (lambda m: DUBS.suits(m, voice)) if voice else None)
                 if token != self.token:
                     return
                 if not start:
@@ -1419,7 +1440,7 @@ class MainWindow(xbmcgui.WindowXML):
 
     def arrange(self, rows):
         badge = {m['id']: b for m, b in rows}
-        keep = [m for m, _ in rows if smart.keep(m, self.filters, self.cats) and not (self.choice.d['unseen'] and str(m['id']) in self.done)]
+        keep = [m for m, _ in rows if smart.keep(m, self.filters, self.cats) and DUBS.suits(m, self.choice.d['voice']) and not (self.choice.d['unseen'] and str(m['id']) in self.done)]
         return [(m, badge[m['id']]) for m in smart.order(keep, self.sort)]
 
     def seen(self, quiet=False):
@@ -1683,7 +1704,7 @@ class MainWindow(xbmcgui.WindowXML):
     def show_results(self):
         c = self.getControl(71)
         ch = self.schoice
-        self.results = smart.order([m for m in self.all_results if smart.keep(m, ch.filters, ch.d['cats']) and not (ch.d['unseen'] and str(m['id']) in self.done)], ch.d['sort'])
+        self.results = smart.order([m for m in self.all_results if smart.keep(m, ch.filters, ch.d['cats']) and DUBS.suits(m, ch.d['voice']) and not (ch.d['unseen'] and str(m['id']) in self.done)], ch.d['sort'])
         pos = c.getSelectedPosition()
         c.reset()
         c.addItems([self.dressed(m) for m in self.results])

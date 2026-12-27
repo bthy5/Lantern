@@ -107,6 +107,13 @@ def lit(x, y, w, h, cid, pad=16):
         img(x - 5, y - 5, w + 10, h + 10, 'round.png', GLOW, 20, vis=has(cid))
 
 
+def voice(x, y):
+    """Dub or Sub, in the corner of a picture."""
+    v = 'String.IsEqual(ListItem.Property(dub),%s)'
+    return img(x + 8, y + 8, 58, 34, 'round.png', 'E610191C', 14, vis=full('dub')) + label(x + 8, y + 8, 58, 34, 'Dub', 'font10', GLOW, 'center', vis=v % 'Dub', bold=True) + \
+        label(x + 8, y + 8, 58, 34, 'Sub', 'font10', SOFT, 'center', vis=v % 'Sub')
+
+
 def poster(pw, ph, focus, cid, pad=16, lines=2, font='font12'):
     x, y = pad, pad
     s = lit(x, y, pw, ph, cid) if focus else ''
@@ -117,6 +124,7 @@ def poster(pw, ph, focus, cid, pad=16, lines=2, font='font12'):
     s += img(x, y + ph - 104, pw, 104, 'foot.png', 'FF070C0E', vis=full('badge'))
     s += label(x + 14, y + ph - 48, pw - 24, 40, LP('badge'), 'font10', GLOW, bold=True)
     s += img(x + pw - 50, y + 8, 42, 42, 'disc.png', 'E610191C', vis=full('mark')) + img(x + pw - 42, y + 16, 26, 26, LP('mark'), GLOW, vis=full('mark'))
+    s += voice(x, y)
     h = 67 if lines == 2 else 34
     return s + label(x + 2, y + ph + 12, pw - 2, h, '$INFO[ListItem.Label]', font, TEXT if focus else SOFT, vis=empty('more'), lines=lines == 2, scroll=focus and lines == 1)
 
@@ -130,8 +138,9 @@ def card(cw, ch, focus, cid, pad=16):
     s += img(x, y, cw, ch, '$INFO[ListItem.Art(backdrop)]', diffuse='cardmask.png', aspect='scale', bg=True)
     s += img(x, y + ch - 150, cw, 150, 'foot.png', 'FF070C0E', vis=empty('more'))
     s += label(x + 18, y + ch - 86, cw - 36, 40, '$INFO[ListItem.Label]', 'font13', TEXT, vis=empty('more'), scroll=focus, bold=True)
-    s += label(x + 18, y + ch - 46, cw - 36, 34, LP('meta'), 'font10', SOFT, vis=both(empty('more'), empty('badge')))
+    s += label(x + 18, y + ch - 46, cw - 36, 34, LP('brief'), 'font10', SOFT, vis=both(empty('more'), empty('badge')))
     s += label(x + 18, y + ch - 46, cw - 36, 34, LP('badge'), 'font10', GLOW, vis=full('badge'), bold=True)
+    s += voice(x, y)
     s += img(x + 18, y + ch - 13, cw - 36, 5, 'white.png', '48FFFFFF', vis=full('bar')) + img(x + 18, y + ch - 13, cw - 36, 5, LP('bar'), GLOW, vis=full('bar'))
     return s + img(x + cw - 50, y + 8, 42, 42, 'disc.png', 'E610191C', vis=full('mark')) + img(x + cw - 42, y + 16, 26, 26, LP('mark'), GLOW, vis=full('mark'))
 
@@ -231,7 +240,7 @@ def row(focus):
         s = img(-6, -10, 800, 140, 'halo.png', '90FFB454', 44, vis=f) + img(3, -1, 782, 122, 'round.png', GLOW, 20, vis=f) + img(8, 4, 772, 112, 'round.png', LINE, 20)
     return s + img(18, 12, 64, 96, '$INFO[ListItem.Art(poster)]', diffuse='thumbmask.png', aspect='scale', bg=True) + \
         label(104, 14, 610, 46, '$INFO[ListItem.Label]', 'font13', TEXT, scroll=bool(focus)) + \
-        label(104, 62, 470, 36, LP('meta'), 'font12', SOFT) + label(560, 62, 200, 36, LP('badge'), 'font12', GLOW, 'right') + \
+        label(104, 62, 500, 36, LP('meta'), 'font12', SOFT) + label(560, 62, 200, 36, LP('badge'), 'font12', GLOW, 'right') + \
         img(730, 24, 26, 26, LP('mark'), GLOW, vis=full('mark'))
 
 

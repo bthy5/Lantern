@@ -73,7 +73,11 @@ In Watched. Hours, episodes, titles, genres and favorites, by year or for all ti
 
 ## Filters
 
-Filter opens one panel with everything in it: sorting, categories, type, airing, length, year, rating, and hiding what you have already watched. The page behind it follows along while you choose. Filters in use show as buttons under the heading, and pressing one takes it off. Holding OK on a title opens the panel too, so there is no need to scroll back up. Hiding watched titles is remembered; the other filters start fresh on each page.
+Filter opens one panel with everything in it: sorting, categories, type, airing, length, year, rating, and hiding what you have already watched. The page behind it follows along while you choose. Filters in use show as buttons under the heading, and pressing one takes it off. Holding OK on a title opens the panel too, so there is no need to scroll back up. Hiding watched titles and Dub or sub are remembered; the other filters start fresh on each page.
+
+### Dubbed or sub only
+
+Pictures carry a Dub or Sub label, and details say Dubbed, Part dubbed or Sub only. This is about English dubs, wherever they were released, so your streaming app or add-on may not carry the dub. Lantern reads the list kept by the [MAL-Dubs](https://github.com/MAL-Dubs/MAL-Dubs) project once a day.
 
 ## Views
 
