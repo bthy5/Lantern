@@ -2,7 +2,8 @@
 
 Add-ons share no common search address, so nothing here is specific to one of them. Lantern opens the
 add-on at the Search entry of its own menu, waits for the keyboard and types the title. Where Search
-leads to another menu with New search in it, Lantern goes through that as well. If the menu has no Search entry, the add-on opens at its start and the title is typed once a keyboard comes up.
+leads to another menu with New search in it, Lantern goes through that as well. If exactly one result is
+the title itself, Lantern opens it. If the menu has no Search entry, the add-on opens at its start and the title is typed once a keyboard comes up.
 """
 import json
 import re
@@ -11,6 +12,8 @@ import time
 
 import xbmc
 import xbmcgui
+
+from . import smart
 
 ME = 'script.lantern'
 PLUGIN, SCRIPT = 'xbmc.python.pluginsource', 'xbmc.python.script'
@@ -100,7 +103,68 @@ def on_screen(limit=60):
     except ValueError:
         return []
     at = 'Container.ListItemAbsolute(%d).'
-    return [{'label': xbmc.getInfoLabel((at + 'Label') % i), 'file': xbmc.getInfoLabel((at + 'FolderPath') % i), 'at': i} for i in range(count)]
+    return [{'label': xbmc.getInfoLabel((at + 'Label') % i), 'file': xbmc.getInfoLabel((at + 'FolderPath') % i),
+             'year': xbmc.getInfoLabel((at + 'Year') % i), 'at': i} for i in range(count)]
+
+
+EXTRA = re.compile(r'[\[(](?:19|20)\d\d[\])]|[\[(](?:tv|movie|film|ova|ona|special|sub|dub|subbed|dubbed|sub ?[/&|+] ?dub|dual audio|hd|uncensored|'
+                   r'\d+ ?(?:eps?|episodes?))[\])]', re.I)
+
+
+def same_name(label):
+    """What must agree for two names to be one title: the words, the season, and whether it is a part."""
+    name = smart.norm(EXTRA.sub(' ', plain(label)))
+    base, season = smart.split_season(name)
+    return (base, season or 1, ' part ' in ' %s ' % name) if base else None
+
+
+def exact_match(rows, names, year=0):
+    """The one result that is this title, or None if there is none or more than one it could be."""
+    want = {same_name(n) for n in names} - {None}
+    found = {}
+    for r in rows:
+        if not r['file'].startswith('plugin://') or same_name(r['label']) not in want:
+            continue
+        said = re.search(r'[\[(]((?:19|20)\d\d)[\])]', plain(r['label']))
+        its = int(said.group(1)) if said else int(r['year']) if r.get('year', '').isdigit() else 0
+        if year and its and abs(its - year) > 1:
+            continue        # a remake or an older show of the same name
+        found.setdefault(r['file'], dict(r, its=its))
+    hits = list(found.values())
+    if len(hits) > 1 and year:
+        hits = [h for h in hits if h['its'] == year] or hits
+    return hits[0] if len(hits) == 1 else None
+
+
+def looks():
+    return tuple(xbmc.getInfoLabel(k) for k in ('Container.FolderPath', 'Container.NumItems', 'Container.ListItemAbsolute(1).Label'))
+
+
+def open_title(addon, names, year, before, wait=45):
+    """Waits for the results and opens the title if it is plainly there. Otherwise the results stay on screen."""
+    mon, end, shown, still, hops = xbmc.Monitor(), time.time() + wait, None, 0, 0
+    while time.time() < end:
+        if mon.waitForAbort(.2) or xbmcgui.Window(10000).getProperty('lantern.open') or xbmc.getCondVisibility('Player.HasVideo'):
+            return False
+        now = looks()
+        if xbmc.getInfoLabel('Container.PluginName') != addon['id'] or now == before or \
+                xbmc.getCondVisibility('Container.IsUpdating') or xbmc.getCondVisibility('System.HasActiveModalDialog'):
+            shown, still = None, 0
+            continue
+        still = still + 1 if now == shown else 0
+        shown = now
+        if still < 2:
+            continue
+        rows = on_screen()
+        hit = exact_match(rows, names, year)
+        if not hit or not xbmc.getCondVisibility('Container.ListItemAbsolute(%d).IsFolder' % hit['at']):
+            return False        # not there, more than one, or something that would start playing by itself
+        xbmc.executebuiltin('Container.Update(%s)' % quoted(hit['file']))
+        # a list of past searches: that opened the search, so its results come next
+        if hops or not any(NEW.search(plain(r['label'])) for r in rows):
+            return True
+        hops, before = hops + 1, now
+    return False
 
 
 def go_deeper(at_search, movie, been):
@@ -117,7 +181,7 @@ def go_deeper(at_search, movie, been):
     return True
 
 
-def type_title(addon, title, at_search, first=30, later=120, movie=False, been=()):
+def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(), names=(), year=0):
     """Types the title into the next search keyboard, as long as the user stays in the add-on."""
     mon, start, seen = xbmc.Monitor(), time.time(), False
     been, steps, shown, still = set(been), 0, None, 0
@@ -132,7 +196,10 @@ def type_title(addon, title, at_search, first=30, later=120, movie=False, been=(
             if PRIVATE.search(heading) and not search:
                 continue        # a sign-in box, not a search
             # Press OK only when this is surely a search. Otherwise the user confirms the text.
+            before = looks()
             rpc('Input.SendText', text=title, done=at_search or search)
+            if names and addon.get('type') == PLUGIN:
+                open_title(addon, names, year, before)
             return True
         if xbmc.getInfoLabel('Container.PluginName') == addon['id']:
             seen = True
@@ -156,7 +223,7 @@ def settle():
             return
 
 
-def send(addon, title, movie=False):
+def send(addon, title, movie=False, names=(), year=0):
     settle()
     if addon['type'] == SCRIPT:
         xbmc.executebuiltin('RunAddon(%s)' % addon['id'])
@@ -178,4 +245,4 @@ def send(addon, title, movie=False):
                 if mon.waitForAbort(.2):
                     return False
             xbmc.executebuiltin('RunPlugin(%s)' % quoted(entry['file']))
-    return type_title(addon, title, bool(entry), movie=movie, been=[entry['file']] if entry else [])
+    return type_title(addon, title, bool(entry), movie=movie, been=[entry['file']] if entry else [], names=names, year=year)

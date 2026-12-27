@@ -35,6 +35,40 @@ click(9000, R['search'])
 for ch in 'funny isekai': (click(76, 0) if ch == ' ' else w.set_query(w.query + ch))
 time.sleep(1.4); assert w.results[0]['title']['english'].startswith('KONO'); shot('6-search', 71)
 H.DIALOG[:] = [2]; click(77, 1); assert not w.results; H.DIALOG[:] = [0]; click(77, 1); assert w.results
+# opening the exact title from an add-on's results
+A = ui.addons; res = lambda *ls: [{'label': l, 'file': 'plugin://p/%d' % i, 'year': y, 'at': i} for i, (l, y) in enumerate(ls)]
+def ex(names, year, *ls): h = A.exact_match(res(*[l if isinstance(l, tuple) else (l, '') for l in ls]), names, year); return h and h['at']
+T_ = ['Attack on Titan', 'Shingeki no Kyojin']
+assert ex(T_, 2013, 'Attack on Titan Season 2', '[B]Attack on Titan[/B] (2013)', 'Attack on Titan: Junior High') == 1
+assert ex(T_, 2013, 'Attack on Titan Season 2', 'Attack on Titan OVA') is None and ex(T_, 2013, 'SHINGEKI NO KYOJIN [TV]', 'x') == 0
+assert ex(['Attack on Titan Season 2'], 2017, 'Attack on Titan', 'Attack on Titan 2nd Season', 'Attack on Titan Season 3') == 1
+assert ex(['Attack on Titan Season 3 Part 2'], 2019, 'Attack on Titan Season 3', 'Attack on Titan Season 3 Part 2') == 1
+assert ex(['Attack on Titan Season 3'], 2018, 'Attack on Titan Season 3 Part 2') is None and ex(['Attack on Titan Season 2'], 2017, 'Attack on Titan Part 2') is None
+assert ex(['Fruits Basket'], 2019, ('Fruits Basket', '2001'), ('Fruits Basket', '2019')) == 1 and ex(['Fruits Basket'], 2019, 'Fruits Basket (2001)') is None
+assert ex(['Fruits Basket'], 2019, 'Fruits Basket', 'Fruits Basket (Dub)') is None and ex(['Fruits Basket'], 2019, 'Fruits Basket', 'Fruits Basket (2019)') == 1
+assert ex(['K'], 2012, 'K-On!', 'K') == 1 and ex(T_, 0) is None and A.exact_match([{'label': 'Attack on Titan', 'file': 'videodb://1', 'at': 0}], T_) is None
+def results(menus, start, results_at, names=T_, year=2013, playing=False):
+    st = {'at': start, 'kb': True, 'sent': False}; H.SENT.clear(); H.CMDS.clear()
+    def info(k):
+        if H.SENT and st['kb']: st['kb'] = False; st['at'] = results_at
+        rows = menus.get(st['at'], []); m = H.re.match(r'Container\.ListItemAbsolute\((\d+)\)\.(\w+)', k)
+        if m: r = ([('..', '', True)] + rows + [('', '', False)] * 70)[int(m[1])]; return {'Label': r[0], 'FolderPath': r[1]}.get(m[2], '')
+        return {'Container.PluginName': 'p', 'Container.FolderPath': st['at'], 'Container.NumItems': str(len(rows))}.get(k, '')
+    def cond(c):
+        if c.startswith('Window.IsActive'): return st['kb']
+        if c == 'Player.HasVideo': return playing
+        m = H.re.match(r'Container\.ListItemAbsolute\((\d+)\)\.IsFolder', c); return bool(m) and menus[st['at']][int(m[1]) - 1][2]
+    def run(c): H.CMDS.append(c); st['at'] = c.split('"')[1]
+    old = H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin; H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin = info, cond, run
+    real_open = A.open_title; A.open_title = lambda *a: real_open(*a, wait=1)
+    try: A.type_title({'id': 'p', 'type': A.PLUGIN}, T_[0], True, names=names, year=year)
+    finally: H.x.getInfoLabel, H.x.getCondVisibility, H.x.executebuiltin = old; A.open_title = real_open
+    return list(H.CMDS)
+Q = 'plugin://p/'; aot = ('Attack on Titan', Q + 'aot', True)
+assert results({Q + 'r': [('Attack on Titan Season 2', Q + 's2', True), aot], Q + 'aot': [('Episode 1', Q + 'e', False)]}, Q, Q + 'r') == ['Container.Update("plugin://p/aot")']
+assert results({Q + 'r': [('Attack on Titan Season 2', Q + 's2', True)]}, Q, Q + 'r') == [] and results({Q + 'r': [aot[:2] + (False,)]}, Q, Q + 'r') == []      # not there; or would play
+assert results({Q + 'r': [aot]}, Q, Q + 'r', playing=True) == [] and results({Q: [aot]}, Q, Q) == []          # playing already; nothing new on screen
+assert results({Q + 'h': [('New search', Q + 'n', True), ('Attack on Titan', Q + 'q', True)], Q + 'q': [aot], Q + 'aot': []}, Q, Q + 'h') == ['Container.Update("plugin://p/q")', 'Container.Update("plugin://p/aot")']      # through past searches
 # holding OK on a title
 MENU_ = type('A', (), {'getId': lambda s: 117})()
 def hold(section, cid, *choices):

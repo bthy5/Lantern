@@ -183,7 +183,7 @@ def watch(media, store):
         store.d['last_addon'] = x['id']
         store.save()
         title, movie = title_of(media), media.get('format') == 'MOVIE'
-        return lambda: addons.send(x, title, movie)
+        return lambda: addons.send(x, title, movie, [title] + smart.names(media), smart.year_of(media))
     url = x['url']
     if kind == 'official':      # needs a web browser, which many TVs do not have
         i = xbmcgui.Dialog().select('Official site', ['Open in a web browser', 'Show the address'])
