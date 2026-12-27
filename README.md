@@ -46,7 +46,7 @@ Go to Add-ons > Install from repository > Lantern Repository > Look and feel > S
 
 ## The app
 
-The app picks its look by itself: one for the remote on a TV, one for touch on a phone. Settings > Made for changes it. Everything below about finding, tracking and picking anime works the same way in both versions.
+The app picks its look by itself: one for the remote on a TV, one for touch on a phone. Settings > Made for changes it. On a phone or tablet it fills the whole screen, and on its side it gives the titles most of the room. Everything below about finding, tracking and picking anime works the same way in both versions.
 
 - **Watch** opens the title in the streaming app on the device, or its website. The service you pick is remembered for that show.
 - **Coming back** from a service, Lantern asks what you watched, and one press notes it.

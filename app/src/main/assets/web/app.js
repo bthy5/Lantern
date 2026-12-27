@@ -130,11 +130,11 @@ function heading() {
     if (c) c.tokens.forEach((t, i) => chips.push(chip(t[2], 'close', 'drop:' + i, true)));
     if (c && c.tokens.length > 1) chips.push(chip('Clear all', 'refresh', 'clear'));
   }
-  const seg = !TV && phoneTab[3].length > 1 ? `<div class="seg">${phoneTab[3].map(k => `<button data-go="${k}" class="${k === S.section ? 'on' : ''}">${{ season: 'Seasons', categories: 'Categories', calendar: 'Calendar', mylist: 'My list', watched: 'Watched' }[k]}</button>`).join('')}</div>` : '';
+  const seg = !TV && phoneTab[3].length > 1 && !(S.choice.cats || []).length ? `<div class="seg">${phoneTab[3].map(k => `<button data-go="${k}" class="${k === S.section ? 'on' : ''}">${{ season: 'Seasons', categories: 'Categories', calendar: 'Calendar', mylist: 'My list', watched: 'Watched' }[k]}</button>`).join('')}</div>` : '';
   const n = S.items.length, count = cats || S.section === 'search' ? '' : n ? `${n}${S.next ? '+' : ''} title${n === 1 && !S.next ? '' : 's'}` : '';
   const old = document.activeElement && head.contains(document.activeElement) ? document.activeElement.dataset.act : null;
   if (TV && S.section === 'search') { head.innerHTML = `<div class="top"><h1>Search</h1></div>`; return $('#gotchips') && ($('#gotchips').innerHTML = chips.join('')); }
-  head.innerHTML = `<div class="top"><h1 class="ell">${esc(TV ? title() : phoneTab[3].length > 1 && !(S.choice.cats || []).length ? phoneTab[1] : title())}</h1><span class="count">${count}</span>${TV ? '' : `<button class="round" data-set aria-label="Settings">${ico('gear')}</button>`}</div>${seg}${S.section === 'search' ? `<div class="ask">${ico('search')}<input id="q" type="search" placeholder="A title, a nickname, or what it is about" value="${esc(S.query)}" enterkeyhint="search" autocomplete="off">${N && N.voice ? `<button class="round" data-voice aria-label="Speak">${ico('mic')}</button>` : ''}</div><div class="got-it" id="understood"></div>` : ''}<div class="chips" data-row>${chips.join('')}</div>`;
+  head.innerHTML = `<div class="top"><h1 class="ell${seg || !TV && S.section === 'search' ? ' unseen' : ''}">${esc(seg ? phoneTab[1] : title())}</h1><span class="count">${count}</span>${seg}${S.section === 'search' ? `<div class="ask">${ico('search')}<input id="q" type="search" placeholder="A title, a nickname, or what it is about" value="${esc(S.query)}" enterkeyhint="search" autocomplete="off">${N && N.voice ? `<button class="round" data-voice aria-label="Speak">${ico('mic')}</button>` : ''}</div>` : ''}${TV ? '' : `<button class="round" data-set aria-label="Settings">${ico('gear')}</button>`}</div>${S.section === 'search' ? '<div class="got-it" id="understood"></div>' : ''}<div class="chips" data-row>${chips.join('')}</div>`;
   if (old && TV) { const b = $$('.chip', head).find(x => x.dataset.act === old) || $('.chip', head); if (b) light(b); }
   const q = $('#q');
   if (q) q.oninput = () => search(q.value);
@@ -146,7 +146,7 @@ async function go(section, choice = {}, opts = {}) {
   app.className = `${TV ? 'tv' : 'phone'} ${section === 'search' ? 'searching' : ''} ${section === 'home' && TV ? 'home' : ''} size-${boot.settings.size}`;
   frame();
   heading();
-  body.onscroll = null; main.scrollTop = 0; body.scrollTop = 0; $('#hero').innerHTML = '';
+  head.classList.remove('away'); body.onscroll = null; main.scrollTop = 0; body.scrollTop = 0; $('#hero').innerHTML = '';
   if (section === 'search') return searchPage();
   body.innerHTML = wait;
   if (section === 'categories' && !(choice.cats || []).length) return categories(mine);
@@ -182,12 +182,13 @@ function added(items, text) {       // For you: new picks go after the ones on s
   $('.grid', body).insertAdjacentHTML('beforeend', more.map(c => card(c)).join(''));
   heading();
 }
+const both = c => `--p:url('${esc(c.poster)}');--b:url('${esc(c.back || c.poster)}')`;       // the upright picture, and the wide one for a wide screen
 const rowHtml = r => `<section class="row"><h3>${esc(r.name)}</h3><div class="line" data-row>${r.items.map(c => card(c, true, r.key)).join('')}</div></section>`;
 function draw(text, focus) {
   if (S.section === 'home') {
     const trending = S.items.length ? `<section class="row"><h3>${S.told.tokens.length || S.told.d.sort !== 'TRENDING_DESC' ? esc(S.told.sort) : 'Trending'}</h3><div class="${TV ? 'line' : 'grid'}" ${TV ? 'data-row' : ''} id="trend">${S.items.map(c => card(c)).join('')}</div></section>` : message(text);
     const lead = !TV && (S.rows[0] ? S.rows[0].items[0] : S.items[0]);
-    body.innerHTML = (lead ? `<div class="front" style="background-image:url('${esc(lead.poster)}')" data-lead="${lead.id}"><div><h2>${esc(lead.name)}</h2>${lead.badge ? `<div class="meta">${esc(lead.badge)}</div>` : meta(lead)}<div class="btns"><button class="btn main" data-play="${lead.id}">${ico('play')}${S.rows[0] && S.rows[0].key === 'continue' ? 'Continue' : 'Watch'}</button><button class="btn" data-open="${lead.id}">Details</button></div></div></div>` : '') + S.rows.map(rowHtml).join('') + trending;
+    body.innerHTML = (lead ? `<div class="front" style="${both(lead)}" data-lead="${lead.id}"><div><h2>${esc(lead.name)}</h2>${lead.badge ? `<div class="meta">${esc(lead.badge)}</div>` : meta(lead)}<div class="btns"><button class="btn main" data-play="${lead.id}">${ico('play')}${S.rows[0] && S.rows[0].key === 'continue' ? 'Continue' : 'Watch'}</button><button class="btn" data-open="${lead.id}">Details</button></div></div></div>` : '') + S.rows.map(rowHtml).join('') + trending;
   } else body.innerHTML = S.items.length ? `<div class="grid">${S.items.map(c => card(c)).join('')}</div>` : message(text);
   if (focus && TV) light($('.card', body) || $('.chip', head) || $('#rail .on'));
 }
@@ -207,6 +208,14 @@ async function freshHome(mine) {
   } catch (e) { console.warn(e.message); }
 }
 const nearEnd = () => { if (S.next && !S.busy && !['search', 'categories'].includes(S.section) || S.section === 'categories' && S.next && !S.busy) { S.busy = true; S.page = S.next; if (!TV) body.insertAdjacentHTML('beforeend', `<div class="more">${wait}</div>`); load(turn, false).then(() => $$('.more', body).forEach(x => x.remove())); } };
+let seenAt = 0;
+main.addEventListener('scroll', () => {     // the heading makes room while going down, and is back as soon as you go up
+  if (TV) return;
+  const y = main.scrollTop, d = y - seenAt;
+  if (Math.abs(d) < 8 && y > 8) return;
+  seenAt = y;
+  head.classList.toggle('away', d > 0 && y > 90 && !(document.activeElement && document.activeElement.id === 'q' && !S.items.length && !S.query));
+}, { passive: true });
 main.addEventListener('scroll', () => { if (!TV && main.scrollTop + main.clientHeight > main.scrollHeight - 1400) nearEnd(); }, { passive: true });
 
 let cats;
@@ -331,7 +340,7 @@ async function open(id, { surprised } = {}) {
     $('.btns', l).innerHTML = btn('watch', watch, 'play', false, true) + (surprised ? btn('again', 'Another one', 'dice') : '') + (c.way && (c.way.site || c.way.kodi) ? btn('other', 'Elsewhere', 'puzzle') : '') + btn('save', c.saved ? 'In my list' : 'My list', c.saved ? 'bookmarked' : 'bookmark', c.saved) + btn('rate', c.watched ? 'Watched' : 'Mark watched', c.watched ? 'check' : 'eye', c.watched) + (!c.movie && !c.watched && c.full ? btn('seen', c.seen ? `Seen ${c.seen}` : 'Episodes', 'text') : '') + (c.trailer ? btn('trailer', 'Trailer', 'film') : '');
     if (TV && f) light($(`[data-do="${f}"]`, l) || $('.btn', l), true);
   };
-  l.innerHTML = `${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<div class="art" style="background-image:url('${esc(TV ? c.back || c.poster : c.poster)}')"></div><div class="sheet-in"><div class="${TV ? 'up' : ''}"><img class="cover" src="${esc(c.poster)}" alt=""><div><div class="words"></div><div class="btns"></div></div></div><div class="tabs">${['Watch order', 'More like this'].map((t, i) => `<button class="btn${i ? '' : ' on'}" data-f data-tab="${i}">${t}</button>`).join('')}</div><div class="line" data-row></div></div>`;
+  l.innerHTML = `${TV ? '' : `<button class="leave" aria-label="Back">${ico('back')}</button>`}<div class="art" style="${TV ? `background-image:url('${esc(c.back || c.poster)}')` : both(c)}"></div><div class="sheet-in"><div class="${TV ? 'up' : ''}"><img class="cover" src="${esc(c.poster)}" alt=""><div><div class="words"></div><div class="btns"></div></div></div><div class="tabs">${['Watch order', 'More like this'].map((t, i) => `<button class="btn${i ? '' : ' on'}" data-f data-tab="${i}">${t}</button>`).join('')}</div><div class="line" data-row></div></div>`;
   paint();
   if (TV) light($('.btn', l));
   const row = async n => {
@@ -688,7 +697,15 @@ function pick() {
   const want = boot.settings.interface;
   TV = want === 'tv' || want !== 'phone' && (N ? N.isTv() : new URLSearchParams(location.search).get('as') === 'tv');
   document.body.className = TV ? 'tv' : 'phone';
+  shape();
 }
+/** A phone on its side, or a tablet: everything above the titles goes on one line. Not while the keyboard is up, which also makes the screen low. */
+function shape() {
+  const f = document.activeElement;
+  if (!(f && f.tagName === 'INPUT')) document.body.classList.toggle('flat', !TV && innerWidth > innerHeight && innerWidth > 560);
+}
+addEventListener('resize', shape);
+addEventListener('focusout', () => setTimeout(shape, 400));
 async function upkeep() {
   upkeep.at = Date.now();
   try { const r = await call('upkeep'); if (r.dubs && !layers.lastElementChild && !S.query) go(S.section, S.choice, { keep: true }); else if (S.section === 'home' && !layers.lastElementChild) freshHome(turn); } catch (e) { console.warn(e.message); }

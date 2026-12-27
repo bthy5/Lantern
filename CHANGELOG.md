@@ -1,5 +1,11 @@
 # Changes
 
+## 2.6.1
+
+- The app uses the whole screen on phones and tablets, without the clock and battery. Swipe down to see them.
+- On its side, everything above the titles is on one line, which slides away while you scroll down. Title pages show the cover next to the details, and menus open at the side.
+- The bar at the bottom is smaller and reaches the edge of the screen. The room left twice for Android's own bars is gone.
+
 ## 2.6.0
 
 - A catalog of over 20,000 titles on the device, from the open anime-offline-database. For you and Surprise me choose from all of it.

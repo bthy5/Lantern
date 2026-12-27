@@ -18,6 +18,8 @@ import android.speech.RecognizerIntent;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -31,13 +33,13 @@ import org.json.JSONObject;
 
 /** One window that shows Lantern's screens (assets/web) and does for them what only Android can. */
 public class MainActivity extends Activity {
-    private static final int VOICE = 1, BACKGROUND = Color.rgb(16, 25, 28);
+    private static final int VOICE = 1, BACKGROUND = Color.rgb(16, 25, 28), DEEP = Color.rgb(11, 18, 20);
     static volatile MainActivity showing;
     private WebView web;
     private boolean tv, ready;
     private volatile boolean typing;
     private String later;
-    private int wanted;
+    private int wanted, low;       // low: how far Android's gesture line reaches up, in the screens' own pixels
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
@@ -52,12 +54,26 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
-                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(i.left, i.top, i.right, i.bottom);
+                // only a camera, the keyboard and Android's three buttons take room. The gesture line lies over the screens
+                Insets i = in.getInsets(WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                Insets tap = in.getInsets(WindowInsets.Type.tappableElement()), nav = in.getInsets(WindowInsets.Type.navigationBars());
+                boolean buttons = tap.bottom > 0 && nav.bottom > 0, open = in.isVisible(WindowInsets.Type.ime());
+                v.setPadding(Math.max(i.left, nav.left), i.top, Math.max(i.right, nav.right), Math.max(i.bottom, buttons ? nav.bottom : 0));
+                v.setBackgroundColor(buttons ? DEEP : BACKGROUND);
+                low = buttons || open ? 0 : Math.round(nav.bottom / getResources().getDisplayMetrics().density);
+                fit();
+                return WindowInsets.CONSUMED;       // or the screens would leave the same room again
             }
             return in;
         });
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= 28) getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
+        whole();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -70,6 +86,7 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }     // the screens never go anywhere else
             @Override public void onPageFinished(WebView v, String url) {
                 ready = true;
+                fit();
                 v.requestFocus();
             }
         });
@@ -82,6 +99,24 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/web/index.html");
         Alerts.plan(this);
     }
+
+    /** The whole screen, without the clock and battery. Swiping down shows them for a moment. */
+    private void whole() {
+        if (tv) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) return;
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.hide(WindowInsets.Type.statusBars());
+        } else getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    }
+
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) whole();
+    }
+
+    private void fit() { js("document.documentElement.style.setProperty('--low','" + low + "px')"); }
 
     private void js(String code) {
         runOnUiThread(() -> { if (web != null && ready) web.evaluateJavascript(code, null); });
