@@ -49,16 +49,18 @@ def main(out, engine):
         write(f, read('web', f))
     for f in os.listdir(at('web/icons')):
         shutil.copy(at('web/icons', f), os.path.join(out, f))
-    write('core-%s.zip' % v, core())
+    code = core()
+    build = v + '-' + hashlib.sha256(code + read('web/worker.js').encode()).hexdigest()[:8]
+    write('core-%s.zip' % build, code)
     shutil.copy(at('data/titles-1.json.gz'), out)
     # with the content's own mark, or a browser may mix the files of two versions
     mark = lambda f: hashlib.sha256(open(os.path.join(out, f), 'rb').read()).hexdigest()[:10]
-    page = read('web/index.html').replace('@VERSION@', v)
+    page = read('web/index.html').replace('@VERSION@', build)
     page = re.sub(r'(src|href)="((?:app|web|icons)\.(?:js|css))"', lambda m: '%s="%s?%s"' % (m.group(1), m.group(2), mark(m.group(2))), page)
     write('index.html', page)
     write('manifest.webmanifest', read('web/manifest.webmanifest'))
-    files = ['./'] + re.findall(r'(?:src|href)="((?:app|web|icons)\.(?:js|css)\?\w+)"', page) + ['worker.js?v=' + v, 'core-%s.zip' % v, 'manifest.webmanifest', 'icon-192.png']
-    write('sw.js', read('web/sw.js').replace('@VERSION@', v + '-' + hashlib.sha256((page + mark('worker.js') + mark('core-%s.zip' % v)).encode()).hexdigest()[:8]).replace('@PYODIDE@', PYODIDE).replace('@FILES@', json.dumps(files)).replace('@PARTS@', json.dumps(['pyodide/' + f for f in parts])))
+    files = ['./'] + re.findall(r'(?:src|href)="((?:app|web|icons)\.(?:js|css)\?\w+)"', page) + ['worker.js?v=' + build, 'core-%s.zip' % build, 'manifest.webmanifest', 'icon-192.png']
+    write('sw.js', read('web/sw.js').replace('@VERSION@', v + '-' + hashlib.sha256(page.encode()).hexdigest()[:8]).replace('@PYODIDE@', PYODIDE).replace('@FILES@', json.dumps(files)).replace('@PARTS@', json.dumps(['pyodide/' + f for f in parts])))
     write('.nojekyll', '')
     print('Lantern %s for browsers: %.1f MB' % (v, sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs) / 1e6))
 

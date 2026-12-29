@@ -35,6 +35,10 @@ const send = m => worker ? worker.postMessage(m) : queue.push(m);
 alone().then(() => {
   setTimeout(() => $('#splash p') && splash('Getting Lantern ready. The first time takes a little longer.'), 1800);
   worker = new Worker(`worker.js?v=${VERSION}`);
+  // the chores wait while someone is busy, so that a press is answered at once
+  let told = 0;
+  const busy = () => { if (worker && Date.now() - told > 400) { told = Date.now(); worker.postMessage({ method: 'busy' }); } };
+  for (const k of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(k, busy, { passive: true, capture: true });
   worker.onerror = e => broken(e.message);
   worker.onmessage = ({ data: d }) => {
     if (d.what === 'done') { const f = waits.get(d.id); if (f) { waits.delete(d.id); f(); } else window.__done(d.id, d.text); }
@@ -56,6 +60,7 @@ const N = window.LanternNative = {
   saved: () => new Promise(yes => { const id = 's' + ++n; waits.set(id, yes); setTimeout(yes, 2500); send({ id, method: 'saved', args: '{}' }); }),
   // the look of the add-on on a big screen with a mouse or a remote, the look of the app on anything you touch
   isTv: () => /\b(TV|Tizen|Web0S|webOS|CrKey|BRAVIA|AFT[A-Z])/i.test(UA) || matchMedia('(min-width: 960px) and (min-height: 480px) and (pointer: fine)').matches || matchMedia('(min-width: 960px) and (pointer: none)').matches,
+  isDesk: () => matchMedia('(pointer: fine) and (hover: hover)').matches && !/\b(TV|Tizen|Web0S|webOS|CrKey|BRAVIA|AFT[A-Z])/i.test(UA),
   isIphone: IPHONE,
   open: url => { if (!/^https?:/.test(url)) return true; const w = window.open(url, '_blank'); if (!w) return false; try { w.opener = null; } catch (e) { /* it is on its way */ } away = Date.now(); return true; },
   hasApp: () => false, hasKodi: () => false,
@@ -104,7 +109,7 @@ if (IPHONE) {
 // arrows at the ends of a row, for a mouse
 document.addEventListener('mouseover', e => {
   if (!window.lantern || !lantern.tv || !lantern.tv()) return;
-  const line = e.target.closest && e.target.closest('.line, .chips');
+  const line = e.target.closest && e.target.closest('.row .line, .title .line, #body .line, .page .line');
   if (!line || line.nextElementSibling && line.nextElementSibling.classList.contains('ends-') || line.scrollWidth <= line.clientWidth + 4) return;
   line.insertAdjacentHTML('afterend', '<div class="ends-"><button data-by="-1" tabindex="-1" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-by="1" tabindex="-1" aria-label="More"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>');
   const box = line.nextElementSibling, set = () => { box.children[0].hidden = line.scrollLeft < 4; box.children[1].hidden = line.scrollLeft + line.clientWidth > line.scrollWidth - 4; };

@@ -1,5 +1,13 @@
 # Changes
 
+## Browser version, 28 December 2026
+
+- Made for a mouse on computers. The whole page scrolls, text and pictures are sized for a desk instead of a couch, and nothing stays lit behind the pointer.
+- Point at a title for Watch, My list and more. Menus open where you press instead of at the edge of the screen.
+- The search field is at the top of every page. Type in it, or press / first.
+- Pages you have seen open at once, and Back returns to the same spot. Lantern's own chores wait while you are busy.
+- When AniList cannot be reached, there is a Try again button.
+
 ## 2.7.1
 
 - Lantern in the browser, for iPhone, iPad and computers: [bthy5.github.io/Lantern](https://bthy5.github.io/Lantern/). The same titles, picks, search and watch history, with the look of the Kodi add-on on a large screen and of the app on a phone, upright and on its side.

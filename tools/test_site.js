@@ -46,17 +46,33 @@ const log = async () => (await fetch(`http://127.0.0.1:${PORT}/pretend/log`)).js
   if (kind === 'chromium') { await q.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready, null, { timeout: 20000 }); await q.waitForTimeout(1500); await phone.setOffline(true); await q.goto(HOME); await q.waitForFunction(() => window.lantern && !document.querySelector('#splash'), null, { timeout: 40000 }); assert.match(await q.evaluate(() => lantern.call('boot').then(b => b.connected.map(c => c.name).join())), /Mika/); await phone.setOffline(false); }
   await q.close();
 
-  // ---------- a computer: the look of the add-on, with a mouse and with keys ----------
+  // ---------- a computer: the look of the add-on, made for a mouse ----------
   const big = await b.newContext({ viewport: { width: 1440, height: 810 } }); await big.route(/^https:/, r => r.abort());
-  p = watch(await big.newPage()); const d2 = settled(p); await ready(p); await d2; await p.waitForTimeout(900); assert.equal(await p.evaluate(() => document.body.className), 'tv web');
-  await p.hover('.card:nth-child(3)'); await p.waitForTimeout(500); assert.match(await text(p, '#hero h2'), /Attack on Titan Season 2/); await shot(p, 'big-1-home');
-  await p.click('#rail [data-go=season]'); await p.waitForTimeout(900); await p.click('.card:nth-child(2)'); await p.waitForSelector('.title .btns'); await p.waitForTimeout(600); await shot(p, 'big-2-title'); await p.click('.title .leave'); await p.waitForTimeout(400); assert.equal(await p.$('.title'), null);
-  await p.click('.card:nth-child(4)', { button: 'right' }); await p.waitForSelector('.menu'); await shot(p, 'big-3-more'); await p.keyboard.press('Escape'); await p.waitForTimeout(400); assert.equal(await p.$('.menu'), null);
-  await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter'); await p.waitForSelector('.title'); await p.goBack(); await p.waitForTimeout(500); assert.equal(await p.$('.title'), null);
-  await p.click('#rail [data-set]'); await p.waitForSelector('.menu'); assert.match(await text(p, '.menu'), /Accounts/); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-  await p.click('#rail [data-go=search]'); await p.waitForTimeout(3000); await p.click('.ask'); await p.waitForSelector('.layer input'); await p.keyboard.type('octopus teacher'); await p.keyboard.press('Enter'); await p.waitForSelector('#got .card', { timeout: 20000 }); await p.waitForTimeout(600); await shot(p, 'big-4-search'); assert.match(await text(p, '#got .card'), /Assassination|Ansatsu/);
+  p = watch(await big.newPage()); const d2 = settled(p); await ready(p); await d2; await p.waitForTimeout(900); assert.equal(await p.evaluate(() => document.body.className), 'tv web desk');
+  const section = () => p.$eval('#app', e => e.dataset.section), gone = async s => { await p.waitForTimeout(400); assert.equal(await p.$(s), null, s); }, lit = () => p.evaluate(() => document.activeElement.tagName);
+  assert.equal(await lit(), 'BODY', 'nothing is lit until it is pointed at'); await shot(p, 'big-1-home');
+  // the top of Home turns, and the whole page scrolls with the wheel
+  const first = await text(p, '#feature h2'); await p.click('.turns .next'); assert.notEqual(await text(p, '#feature h2'), first); await p.mouse.move(720, 500); await p.mouse.wheel(0, 700); await p.waitForTimeout(500); const y = await p.$eval('#main', e => e.scrollTop); assert.ok(y > 300, String(y)); assert.ok(await p.isVisible('#q')); await shot(p, 'big-2-down');
+  // the buttons on a picture, and the menu where the pointer is
+  const one = p.locator('#trend .card').nth(9); await one.hover(); await one.locator('[data-q=save]').click(); await p.waitForFunction(() => /My list/.test(document.querySelector('#toast').innerText)); assert.equal(await p.$('.layer'), null); assert.match(await one.locator('[data-q=save]').getAttribute('title'), /Remove/);
+  const at = await one.boundingBox(); await p.mouse.click(at.x + 50, at.y + 90, { button: 'right' }); await p.waitForSelector('.pop .menu'); await p.waitForTimeout(250); const m = await p.locator('.menu').boundingBox(); assert.ok(Math.abs(m.x - at.x - 52) < 3 && m.y >= 0 && m.y + m.height <= 810, JSON.stringify(m)); await shot(p, 'big-3-more'); await p.mouse.click(1420, 790); await gone('.menu');
+  // a title opens beside the menu; Back returns to the same place
+  await one.click({ position: { x: 40, y: 120 } }); await p.waitForSelector('.title .btns'); await p.waitForTimeout(500); await shot(p, 'big-4-title'); await p.click('.title .leave'); await gone('.title'); assert.ok(Math.abs(await p.$eval('#main', e => e.scrollTop) - y) < 2);
+  await one.click({ position: { x: 40, y: 120 } }); await p.waitForSelector('.title'); await p.click('#rail [data-go=season]'); await gone('.title'); assert.equal(await section(), 'season'); await p.waitForSelector('.card');
+  await p.click('.chip[data-act=sort]'); await p.waitForSelector('.pop .menu'); await p.keyboard.press('Escape'); await gone('.menu'); await p.click('.chip[data-act=filter]'); await p.waitForSelector('.filter'); await p.click('.kinds .item:nth-child(4)'); await p.waitForTimeout(300); assert.match(await text(p, '.opts'), /Movie/i); await shot(p, 'big-5-filter'); await p.click('[data-end=done]'); await gone('.menu');
+  await p.click('#rail [data-set]'); await p.waitForSelector('.mid .menu'); assert.match(await text(p, '.menu'), /Accounts/); await p.keyboard.press('Escape'); await gone('.menu');
+  await p.goBack(); await p.waitForTimeout(900); assert.equal(await section(), 'home'); assert.ok(Math.abs(await p.$eval('#main', e => e.scrollTop) - y) < 2, 'where it was');
+  // searching: type anywhere after /, and the page follows
+  await p.keyboard.press('/'); await p.keyboard.type('octopus teacher', { delay: 30 }); await p.waitForSelector('#got .card', { timeout: 20000 }); await p.waitForTimeout(1200); assert.equal(await p.inputValue('#q'), 'octopus teacher'); assert.equal(await lit(), 'INPUT'); assert.match(await text(p, '#got .card'), /Assassination|Ansatsu/); await shot(p, 'big-6-search');
+  // the arrow keys still work, and light where they are, until the mouse moves
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(300); assert.equal(await lit(), 'BUTTON'); assert.ok(await p.evaluate(() => document.body.classList.contains('keyed') && document.activeElement.closest('#got, #gotchips'))); await p.mouse.move(700, 300); await p.mouse.move(720, 320); assert.equal(await lit(), 'BODY');
+  await p.goBack(); await p.waitForTimeout(700); assert.equal(await section(), 'home'); assert.equal(await p.inputValue('#q'), '');
   // made narrow, it changes to the other look
-  await p.setViewportSize({ width: 620, height: 800 }); await p.waitForTimeout(1500); assert.match(await p.evaluate(() => document.body.className), /^phone web/); await shot(p, 'big-5-narrow');
+  await p.setViewportSize({ width: 620, height: 800 }); await p.waitForTimeout(1500); assert.match(await p.evaluate(() => document.body.className), /^phone web/); await shot(p, 'big-7-narrow'); await p.setViewportSize({ width: 1440, height: 810 }); await p.waitForTimeout(1500); assert.match(await p.evaluate(() => document.body.className), /desk/); await p.close();
+
+  // ---------- a TV's own browser: the remote ----------
+  const tv = await b.newContext({ viewport: { width: 1920, height: 1080 }, userAgent: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/120 Safari/537.36' }); await tv.route(/^https:/, r => r.abort());
+  p = watch(await tv.newPage()); await ready(p); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => document.body.className), 'tv web'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(400); assert.ok(await text(p, '#hero h2')); assert.equal(await lit(), 'BUTTON'); await p.keyboard.press('Enter'); await p.waitForSelector('.title'); await p.keyboard.press('Escape'); await gone('.title'); await shot(p, 'tv');
   await b.close(); server.kill();
   assert.deepEqual(errors, []); console.log(`browser version passed in ${kind}`); process.exit(0);
 })().catch(e => { console.error(e); server.kill(); process.exit(1); });

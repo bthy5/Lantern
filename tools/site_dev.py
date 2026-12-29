@@ -1,6 +1,6 @@
 """The browser version with made-up answers, for checking it: python3 tools/site_dev.py PYODIDE_FOLDER [port]
 Builds the real site, and points it at this server instead of AniList, the helper and GitHub."""
-import http.server, io, json, mimetypes, os, shutil, sys, tempfile, time, urllib.parse, zipfile
+import glob, http.server, io, json, mimetypes, os, shutil, sys, tempfile, time, urllib.parse, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import app_dev, app_fake, build_site
 L, K = app_dev.L, app_fake.K
@@ -16,7 +16,7 @@ def point():
     """Swaps the addresses in what was built."""
     swaps = [('https://graphql.anilist.co', ME + '/pretend/anilist'), ('https://raw.githubusercontent.com/MAL-Dubs/MAL-Dubs/main/data/dubInfo.json', ME + '/pretend/dubs'),
              ('https://raw.githubusercontent.com/bthy5/Lantern/main/helper-address.txt', ME + '/pretend/address'), ("r'(https://[A-Za-z0-9.-]+)(?:/|$)'", "r'(http://[0-9.:]+)(?:/|$)'")]
-    name = '%s/core-%s.zip' % (SITE, build_site.version()); old = zipfile.ZipFile(io.BytesIO(open(name, 'rb').read()))
+    name = glob.glob(SITE + '/core-*.zip')[0]; old = zipfile.ZipFile(io.BytesIO(open(name, 'rb').read()))
     with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
         for n in old.namelist():
             t = old.read(n).decode()
@@ -36,6 +36,7 @@ class H(app_dev.H):
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers['Content-Length'])) or 'null'); p = urllib.parse.urlparse(self.path).path
         log.append([p, b, self.headers.get('Authorization') or ''])
+        if p == '/pretend/anilist' and os.environ.get('DELAY'): time.sleep(float(os.environ['DELAY']))
         if p == '/pretend/anilist': return self.out(json.dumps({'data': answer(b['query'], b.get('variables') or {}, self.headers.get('Authorization') or '')}).encode(), 'application/json')
         if p == '/api/token': return self.out(json.dumps({'service': b['signed'].split('.')[0], 'access': 'tok_' + 'x' * 30, 'refresh': 'r', 'expires': 2415600}).encode(), 'application/json')
         if p == '/api/relay':

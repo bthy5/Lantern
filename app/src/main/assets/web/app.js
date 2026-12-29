@@ -18,6 +18,7 @@ const ico = n => n ? `<svg><use href="#i-${n}"/></svg>` : '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let boot, TV = false, turn = 0;
+let DESK = false, keyed = false;       // the big look at a desk: with a mouse, or for now with the arrow keys
 const S = { section: 'home', choice: {}, items: [], next: 0, rows: [], day: 0, when: 0, group: '', query: '', page: 1, busy: false };
 const RAIL = [['home', 'Home', 'home'], ['foryou', 'For you', 'spark'], ['season', 'This season', 'leaf'], ['categories', 'Categories', 'tiles'], ['calendar', 'Calendar', 'calendar'], ['mylist', 'My list', 'bookmark'], ['watched', 'Watched', 'check'], ['search', 'Search', 'search']];
 const NAME = Object.fromEntries(RAIL.map(r => [r[0], r[1]]));
@@ -37,7 +38,9 @@ document.addEventListener('error', e => { if (e.target.classList && e.target.cla
 const card = (c, wide, row = '') => `<button class="card${wide ? ' wide' : ''}" data-f data-id="${c.id}" data-kind="${row}" aria-label="${esc(c.name)}"><div class="pic">${picture(wide ? c.back || c.poster : TV ? c.poster : c.small)}
   ${c.dub ? `<span class="tag ${c.dub.toLowerCase()}">${c.dub}</span>` : ''}${c.watched && S.section !== 'watched' ? `<span class="mark">${ico('check')}</span>` : c.saved && S.section !== 'mylist' ? `<span class="mark">${ico('bookmarked')}</span>` : ''}
   ${wide ? `<div class="over"><div class="name">${esc(c.name)}</div><div class="badge ell">${esc(c.badge)}</div>${c.bar ? `<span class="bar"><i style="width:${c.bar * 100}%"></i></span>` : ''}</div>` : c.badge ? `<div class="over"><div class="badge ell">${esc(c.badge)}</div></div>` : ''}</div>
-  ${wide ? '' : `<div class="name">${esc(c.name)}</div>${c.fits ? `<div class="fits ell">${esc(c.fits)}</div>` : ''}`}</button>`;
+  ${DESK ? quick(c) : ''}${wide ? '' : `<div class="name">${esc(c.name)}</div>${c.fits ? `<div class="fits ell">${esc(c.fits)}</div>` : ''}`}</button>`;
+/** With a mouse: what a title is most used for, on its picture. */
+const quick = c => `<span class="quick">${[['watch', 'play', 'Watch'], ['save', c.saved ? 'bookmarked' : 'bookmark', c.saved ? 'Remove from my list' : 'Add to my list'], ['more', 'dots', 'More']].map(([k, i, t]) => `<span data-q="${k}" title="${t}">${ico(i)}</span>`).join('')}</span>`;
 const cards = {};
 const note = list => { for (const c of list) cards[c.id] = c; return list; };
 const chip = (text, icon, act, on) => `<button class="chip${on ? ' on' : ''}" data-f data-act="${esc(act)}">${ico(icon)}${esc(text)}</button>`;
@@ -66,6 +69,7 @@ function shut(l) {
 function back() {
   const l = layers.lastElementChild;
   if (l) { shut(l); return true; }
+  if (DESK) { document.activeElement.blur(); return true; }
   if (TV) {
     if (S.section === 'categories' && S.choice.cats && S.choice.cats.length) { go('categories'); return true; }
     if (!$('#rail').contains(document.activeElement)) { light($('#rail .on') || $('#rail button')); return true; }
@@ -97,19 +101,34 @@ function menu(title, rows, { sub = '', img = '', pos = 0, handler } = {}) {
       out = i;
       close(l);
     };
+    place(l);
     if (TV) light(list.children[Math.max(0, pos)] || list.firstElementChild);
+    else if (DESK) (list.children[Math.max(0, pos)] || l).scrollIntoView({ block: 'nearest' });
   });
+}
+/** With a mouse, a menu opens next to what was pressed. Without that, in the middle. */
+let spot = null;
+function place(l) {
+  const m = $('.menu', l);
+  if (!DESK) return;
+  if (!spot || m.classList.contains('big')) return l.classList.add('mid');
+  l.classList.add('pop');
+  const w = m.offsetWidth, h = m.offsetHeight, gap = 12;
+  m.style.left = Math.max(gap, Math.min(spot.x, innerWidth - w - gap)) + 'px';
+  const under = spot.y + h + gap <= innerHeight, over = (spot.top ?? spot.y) - h >= gap;
+  m.style.top = (under ? spot.y : over ? (spot.top ?? spot.y) - h : Math.max(gap, innerHeight - h - gap)) + 'px';
 }
 const close = shut;
 /** Keeps one step of browser history for each layer, so that going back closes the top one. A layer that takes the place of another changes nothing.
-    In a browser there is one more for any page but Home. */
+    In a browser there is one more for each page that was left for another. */
+const trail = [];
 let deep = 0, moving = false, due = 0;
 function level() {
   if (TV && !WEB || due) return;
   due = setTimeout(() => {
     due = 0;
     if (moving) return;
-    const want = layers.children.length + (WEB && S.section !== 'home' ? 1 : 0);
+    const want = layers.children.length + trail.length;
     for (; deep < want; deep++) history.pushState({}, '');
     if (deep > want) { moving = true; history.go(want - deep); deep = want; }
   }, 0);
@@ -119,7 +138,7 @@ addEventListener('popstate', () => {
   deep = Math.max(0, deep - 1);
   const l = layers.lastElementChild;
   if (l) shut(l);
-  else if (WEB && S.section !== 'home') go('home');
+  else if (trail.length) { const t = trail.pop(); S.query = t.query; go(t.section, t.choice, { back: t }); }
 });
 const ask = (c, sub, rows) => menu(c.name, rows, { sub, img: c.small || c.poster });
 function words(title, value = '', kind = 'text', { icon = '', note: about = '', holds = '', done = 'Save', most = 30 } = {}) {      // asks for a name or a number
@@ -129,6 +148,7 @@ function words(title, value = '', kind = 'text', { icon = '', note: about = '', 
     l.gone = () => { if (N && N.typing) N.typing(false); yes(out); };
     $('form', l).onsubmit = e => { e.preventDefault(); out = $('input', l).value; close(l); };
     $('[type=button]', l).onclick = () => close(l);
+    if (DESK) l.classList.add('mid');
     const i = $('input', l);
     if (N && N.typing) { i.onfocus = () => N.typing(true); i.onblur = () => N.typing(false); }
     i.focus(); i.select();
@@ -137,7 +157,7 @@ function words(title, value = '', kind = 'text', { icon = '', note: about = '', 
 
 // ---------- the frame ----------
 function frame() {
-  $('#rail').innerHTML = `<div class="brand">${ico('lantern')}Lantern</div>` + RAIL.map(([k, n, i]) => `<button data-f data-go="${k}" class="${k === S.section ? 'on' : ''}">${ico(i)}${n}</button>`).join('') + `<button class="set" data-set>${ico('gear')}Settings</button><div class="hint">${WEB ? '' : `<span>${ico('gear')}Left: Settings</span>`}<span>${ico('dots')}${WEB ? 'Right-click: more' : 'Hold OK: more'}</span></div>`;
+  $('#rail').innerHTML = `<div class="brand">${ico('lantern')}Lantern</div>` + RAIL.map(([k, n, i]) => `<button data-f data-go="${k}" class="${k === S.section ? 'on' : ''}">${ico(i)}${n}</button>`).join('') + `<button class="set" data-set>${ico('gear')}Settings</button><div class="hint">${WEB ? '' : `<span>${ico('gear')}Left: Settings</span>`}<span>${ico('dots')}${WEB && N.isDesk() ? 'Right-click: more' : 'Hold OK: more'}</span></div>`;
   $('#tabs').innerHTML = TABS.map(([k, n, i, all]) => `<button data-go="${k}" class="${all.includes(S.section) ? 'on' : ''}"><span>${ico(i)}</span>${n}</button>`).join('');
 }
 const title = () => S.section === 'categories' && S.choice.cats && S.choice.cats.length ? S.choice.cats.join('  +  ') : S.section === 'season' ? S.season || 'This season' : NAME[S.section];
@@ -157,36 +177,54 @@ function heading() {
   }
   const seg = !TV && phoneTab[3].length > 1 && !(S.choice.cats || []).length ? `<div class="seg">${phoneTab[3].map(k => `<button data-go="${k}" class="${k === S.section ? 'on' : ''}">${{ season: 'Seasons', categories: 'Categories', calendar: 'Calendar', mylist: 'My list', watched: 'Watched' }[k]}</button>`).join('')}</div>` : '';
   const n = S.items.length, count = cats || S.section === 'search' ? '' : n ? `${n}${S.next ? '+' : ''} title${n === 1 && !S.next ? '' : 's'}` : '';
-  const old = document.activeElement && head.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  const old = !DESK && document.activeElement && head.contains(document.activeElement) ? document.activeElement.dataset.act : null;
   if (TV && S.section === 'search') { head.innerHTML = `<div class="top"><h1>Search</h1></div>`; return $('#gotchips') && ($('#gotchips').innerHTML = chips.join('')); }
   head.innerHTML = `<div class="top"><h1 class="ell${seg || !TV && S.section === 'search' ? ' unseen' : ''}">${esc(seg ? phoneTab[1] : title())}</h1><span class="count">${count}</span>${seg}${S.section === 'search' ? `<div class="ask">${ico('spark')}<input id="q" type="search" placeholder="A title, or describe it" value="${esc(S.query)}" enterkeyhint="search" autocomplete="off">${N && N.voice ? `<button class="round" data-voice aria-label="Speak">${ico('mic')}</button>` : ''}</div>` : ''}${TV ? '' : `<button class="round" data-set aria-label="Settings">${ico('gear')}</button>`}</div><div class="chips" data-row>${chips.join('')}</div>`;
   if (old && TV) { const b = $$('.chip', head).find(x => x.dataset.act === old) || $('.chip', head); if (b) light(b); }
   const q = $('#q');
-  if (q) q.oninput = () => search(q.value);
+  if (q && !DESK) q.oninput = () => search(q.value);
 }
 
 async function go(section, choice = {}, opts = {}) {
   const mine = ++turn;
-  Object.assign(S, { section, choice, items: [], next: 0, rows: [], day: 0, when: 0, page: 1, told: null, days: null, season: '', busy: true, group: opts.keep ? S.group : '' });
+  while (DESK && layers.lastElementChild) shut(layers.lastElementChild);
+  if (WEB && !app.hidden && S.told_ && !opts.keep && !opts.back && JSON.stringify([section, choice.cats || []]) !== JSON.stringify([S.section, S.choice.cats || []])) trail.push({ section: S.section, choice: S.choice, query: S.query, day: S.day, when: S.when, group: S.group, y: main.scrollTop });
+  S.told_ = true;
+  Object.assign(S, { section, choice, items: [], next: 0, rows: [], day: 0, when: 0, page: 1, told: null, days: null, season: '', busy: true, group: opts.keep ? S.group : '' }, opts.back ? { day: opts.back.day, when: opts.back.when, group: opts.back.group } : {});
   if (WEB) level();
   app.className = `${TV ? 'tv' : 'phone'} ${section === 'search' ? 'searching' : ''} ${section === 'home' && TV ? 'home' : ''} size-${boot.settings.size}`;
+  app.dataset.section = section;
   frame();
   heading();
   head.classList.remove('away'); body.onscroll = null; main.scrollTop = 0; body.scrollTop = 0; $('#hero').innerHTML = '';
-  if (section === 'search') return searchPage();
-  body.innerHTML = wait;
-  if (section === 'categories' && !(choice.cats || []).length) return categories(mine);
-  await load(mine, true);
+  if (DESK) $('#q').value = section === 'search' ? S.query : '';
+  if (section === 'search') return searchPage(opts.typed);
+  const old = WEB && pages.get(pageKey());
+  if (old) taken(old, true, mine); else body.innerHTML = wait;
+  if (section === 'categories' && !(choice.cats || []).length) await categories(mine);
+  else await load(mine, !old, old);
+  if (opts.back && mine === turn) main.scrollTop = opts.back.y;
 }
 
-async function load(mine, focus) {
+const pages = new Map(), pageKey = () => JSON.stringify([boot.person.id, S.section, S.choice, S.when, S.day]), looks = p => JSON.stringify([p.message, p.items.map(c => [c.id, c.badge, c.dub, c.watched, c.saved, c.name])]);       // in a browser: what a page showed before is there at once, and is then looked up again
+async function load(mine, focus, old) {
   try {
-    const p = await call('page', { section: S.section, choice_: S.choice, page: S.page, when: S.when, day: S.day });
+    const at = S.page === 1 && WEB ? pageKey() : '', p = await call('page', { section: S.section, choice_: S.choice, page: S.page, when: S.when, day: S.day });
+    if (at) { pages.delete(at); pages.set(at, p); if (pages.size > 24) pages.delete(pages.keys().next().value); }
     if (mine !== turn) return;
+    if (old && looks(old) === looks(p)) { if (S.section === 'home') freshHome(mine); return; }
+    taken(p, focus, mine);
+  } catch (e) {
+    if (mine !== turn) return;
+    S.busy = false;
+    if (S.page === 1 && !old) { body.innerHTML = message(e.message) + `<div class="retry">${chip('Try again', 'refresh', 'retry')}</div>`; if (TV && focus) light($('#rail .on')); } else trouble(e);
+  }
+}
+function taken(p, focus, mine) {
     if (S.page === 1) S.items = [];
     const have = new Set(S.items.map(c => c.id)), fresh = note(p.items).filter(c => !have.has(c.id)), first = S.page === 1;
     S.items.push(...fresh);
-    Object.assign(S, { told: p.choice, choice: p.choice.d, next: p.next, days: p.days, season: p.season || S.season, seasons: p.seasons, busy: false });
+    Object.assign(S, { told: p.choice, choice: structuredClone(p.choice.d), next: p.next, days: p.days, season: p.season || S.season, seasons: p.seasons, busy: false });
     if (first) S.rows = p.rows || [];
     S.rows.forEach(r => note(r.items));
     heading();
@@ -194,11 +232,6 @@ async function load(mine, focus) {
     else { $('.grid', body).insertAdjacentHTML('beforeend', fresh.map(c => card(c)).join('')); $$('.more', body).forEach(x => x.remove()); }
     if (first && S.section === 'home') freshHome(mine);
     if (first && S.section === 'foryou') call('foryou').then(async more => { if (more && mine === turn) { const p = await call('page', { section: 'foryou', choice_: S.choice }); if (mine === turn) added(p.items, p.message); } }).catch(e => S.items.length || trouble(e));
-  } catch (e) {
-    if (mine !== turn) return;
-    S.busy = false;
-    if (S.page === 1) { body.innerHTML = message(e.message); if (TV && focus) light($('#rail .on')); } else trouble(e);
-  }
 }
 function added(items, text) {       // For you: new picks go after the ones on screen
   const have = new Set(S.items.map(c => c.id)), more = note(items).filter(c => !have.has(c.id));
@@ -212,11 +245,21 @@ const both = c => `--p:url('${esc(c.poster)}');--b:url('${esc(c.back || c.poster
 const rowHtml = r => `<section class="row"><h3>${esc(r.name)}</h3><div class="line" data-row>${r.items.map(c => card(c, true, r.key)).join('')}</div></section>`;
 function draw(text, focus) {
   if (S.section === 'home') {
-    const trending = S.items.length ? `<section class="row"><h3>${S.told.tokens.length || S.told.d.sort !== 'TRENDING_DESC' ? esc(S.told.sort) : 'Trending'}</h3><div class="${TV ? 'line' : 'grid'}" ${TV ? 'data-row' : ''} id="trend">${S.items.map(c => card(c)).join('')}</div></section>` : message(text);
+    const trending = S.items.length ? `<section class="row"><h3>${S.told.tokens.length || S.told.d.sort !== 'TRENDING_DESC' ? esc(S.told.sort) : 'Trending'}</h3><div class="${TV && !DESK ? 'line' : 'grid'}" ${TV && !DESK ? 'data-row' : ''} id="trend">${S.items.map(c => card(c)).join('')}</div></section>` : message(text);
     const lead = !TV && (S.rows[0] ? S.rows[0].items[0] : S.items[0]);
-    body.innerHTML = (lead ? `<div class="front" style="${both(lead)}" data-lead="${lead.id}"><div><h2>${esc(lead.name)}</h2>${lead.badge ? `<div class="meta">${esc(lead.badge)}</div>` : meta(lead)}<div class="btns"><button class="btn main" data-play="${lead.id}">${ico('play')}${S.rows[0] && S.rows[0].key === 'continue' ? 'Continue' : 'Watch'}</button><button class="btn" data-open="${lead.id}">Details</button></div></div></div>` : '') + S.rows.map(rowHtml).join('') + trending;
+    body.innerHTML = (DESK && S.items.length ? '<section id="feature"></section>' : '') + (lead ? `<div class="front" style="${both(lead)}" data-lead="${lead.id}"><div><h2>${esc(lead.name)}</h2>${lead.badge ? `<div class="meta">${esc(lead.badge)}</div>` : meta(lead)}<div class="btns"><button class="btn main" data-play="${lead.id}">${ico('play')}${S.rows[0] && S.rows[0].key === 'continue' ? 'Continue' : 'Watch'}</button><button class="btn" data-open="${lead.id}">Details</button></div></div></div>` : '') + S.rows.map(rowHtml).join('') + trending;
+    if (DESK) feature(S.feat || 0);
   } else body.innerHTML = S.items.length ? `<div class="grid">${S.items.map(c => card(c)).join('')}</div>` : message(text);
   if (focus && TV) light($('.card', body) || $('.chip', head) || $('#rail .on'));
+}
+/** At a desk, the top of Home: a few titles in turn, with buttons, instead of the one that is lit. */
+function feature(i) {
+  const box = $('#feature'), some = S.items.filter(c => !c.watched && c.back).slice(0, 6), all = some.length ? some : S.items.slice(0, 6);
+  if (!box || !all.length) return;
+  S.feat = (i + all.length) % all.length;
+  const c = all[S.feat];
+  box.innerHTML = `<div class="art" style="background-image:url('${esc(c.back || c.poster)}')"></div><div class="words"><h2>${esc(c.name)}</h2>${meta(c)}<div class="gen dot">${c.genres.map(g => `<span>${esc(g)}</span>`).join('')}</div><p>${esc([c.why, c.plot].filter(Boolean).join(' '))}</p><div class="btns"><button class="btn main" data-f data-play="${c.id}">${ico('play')}Watch</button><button class="btn" data-f data-open="${c.id}">Details</button><button class="btn" data-f data-keep="${c.id}">${ico(c.saved ? 'bookmarked' : 'bookmark')}${c.saved ? 'In my list' : 'My list'}</button></div></div>
+    <div class="turns"><button data-feat="${S.feat - 1}" aria-label="Previous">${ico('back')}</button>${all.map((x, n) => `<button data-feat="${n}" class="dot-${n === S.feat ? ' on' : ''}" aria-label="${esc(x.name)}" title="${esc(x.name)}"></button>`).join('')}<button data-feat="${S.feat + 1}" class="next" aria-label="Next">${ico('back')}</button></div>`;
 }
 async function freshHome(mine) {
   try {
@@ -233,7 +276,7 @@ async function freshHome(mine) {
     if (TV && was) light($$('.card', body).find(c => c.dataset.kind === was[0] && c.dataset.id === was[1]) || $('.card', body), true);
   } catch (e) { console.warn(e.message); }
 }
-const nearEnd = () => { if (S.next && !S.busy && !['search', 'categories'].includes(S.section) || S.section === 'categories' && S.next && !S.busy) { S.busy = true; S.page = S.next; if (!TV) body.insertAdjacentHTML('beforeend', `<div class="more">${wait}</div>`); load(turn, false).then(() => $$('.more', body).forEach(x => x.remove())); } };
+const nearEnd = () => { if (S.next && !S.busy && !['search', 'categories'].includes(S.section) || S.section === 'categories' && S.next && !S.busy) { S.busy = true; S.page = S.next; if (!TV || DESK) body.insertAdjacentHTML('beforeend', `<div class="more">${wait}</div>`); load(turn, false).then(() => $$('.more', body).forEach(x => x.remove())); } };
 let seenAt = 0;
 main.addEventListener('scroll', () => {     // the heading makes room while going down, and is back as soon as you go up
   if (TV) return;
@@ -242,7 +285,7 @@ main.addEventListener('scroll', () => {     // the heading makes room while goin
   seenAt = y;
   head.classList.toggle('away', d > 0 && y > 90 && !(document.activeElement && document.activeElement.id === 'q' && !S.items.length && !S.query));
 }, { passive: true });
-main.addEventListener('scroll', () => { if (!TV && main.scrollTop + main.clientHeight > main.scrollHeight - 1400) nearEnd(); }, { passive: true });
+main.addEventListener('scroll', () => { if ((!TV || DESK) && main.scrollTop + main.clientHeight > main.scrollHeight - 1400) nearEnd(); }, { passive: true });
 
 let cats;
 async function categories(mine) {
@@ -261,6 +304,7 @@ function tiles(focus) {
 const again = async () => { const mine = ++turn; S.page = 1; S.busy = true; if (S.section === 'search') return search(S.query, true); await load(mine, false); };
 async function act(a) {
   const [what, x] = [a.split(':')[0], a.slice(a.indexOf(':') + 1)];
+  if (what === 'retry') return go(S.section, S.choice, { keep: true });
   if (what === 'day') { S.day = +x; return again(); }
   if (what === 'group') { S.group = x; return tiles(false); }
   if (what === 'surprise') return surprise();
@@ -288,6 +332,7 @@ async function filters() {
   };
   l.at = i => { if (i !== at) { at = i; $$('.kinds .item', l).forEach((b, n) => b.classList.toggle('here', n === at)); options(); } };
   paint();
+  place(l);
   let t;
   const changed = async () => {
     kinds = await all();
@@ -317,11 +362,12 @@ async function filters() {
 /** One box for everything: a title, a kind, or a sentence about what happens in it. Below it, things to start from. */
 let hub = null, shown_ = 0;
 const hint = () => { const all = (hub && hub.ideas || []).concat(['Death Note', 'a guy writes names in a notebook', 'like Naruto but shorter']); return all[shown_ % all.length]; };
-function searchPage() {
+function searchPage(typed) {
   S.busy = false;
-  body.innerHTML = `${TV ? `<div class="askline" data-row><button class="ask" data-f data-ask aria-label="Search">${ico('spark')}<span id="typed"></span></button>${N && N.voice ? `<button class="say" data-f data-voice>${ico('mic')}Speak</button>` : ''}</div>` : ''}<div class="heard" id="heard"></div>${TV ? '<div class="chips" data-row id="gotchips"></div>' : ''}<div class="start" id="start"></div><div class="grid" id="got"></div><div id="more"></div>`;
-  if (TV) light($('.ask', body));
-  search(S.query, true);
+  body.innerHTML = `${TV && !DESK ? `<div class="askline" data-row><button class="ask" data-f data-ask aria-label="Search">${ico('spark')}<span id="typed"></span></button>${N && N.voice ? `<button class="say" data-f data-voice>${ico('mic')}Speak</button>` : ''}</div>` : ''}<div class="heard" id="heard"></div>${TV ? '<div class="chips" data-row id="gotchips"></div>' : ''}<div class="start" id="start"></div><div class="grid" id="got"></div><div id="more"></div>`;
+  if (DESK && !typed) $('#q').focus();
+  else if (TV) light($('.ask', body));
+  search(S.query, !typed);
   start();
 }
 async function start() {
@@ -350,6 +396,7 @@ function asking() {
 }
 /** On a TV the box opens the keyboard. */
 async function prompt_() {
+  if (DESK) return $('#q').focus();
   const said = await words('What are you looking for?', S.query, 'text', { icon: 'spark', note: 'A title, a category, or describe it: what happens, the mood, how long, “like” another one', holds: hint(), done: 'Search', most: 120 });
   if (said === null) return;
   await search(said.trim(), true);
@@ -516,6 +563,7 @@ async function toKodi(c) {
 }
 /** Back in Lantern. Services do not say what was watched there, unless the phone let Lantern see it. */
 window.__resume = async () => {
+  spot = null;
   if (upkeep.at) setTimeout(update, 1500);
   let b;
   try { b = await call('back'); } catch (e) { return; }
@@ -627,6 +675,7 @@ async function accounts_(said = '') {
   if (changed) await relist();
 }
 async function relist(said = '') {
+  pages.clear();
   try {
     boot = await call('boot');
     if (!boot.connected.length) return go(S.section);
@@ -705,7 +754,7 @@ async function settings() {
     const c = boot.connected.map(x => x.label);
     const all = [['people', 'Who is watching', 'person', 'Lists, picks and accounts for each person', boot.person.name], ['accounts', 'Accounts', 'link', c.join(', ') || 'Connect AniList, MyAnimeList or Kitsu', c.length ? `${c.length} connected` : ''],
       ['sync', 'Keep my lists matched', 'refresh', 'Copies what is new between AniList and MyAnimeList', left ? `${left} to go` : onoff('sync')],
-      ['size', 'Pictures', 'tiles', 'How big titles are shown', SIZE.find(x => x[0] === get('size'))[1]], ['interface', 'Made for', TV ? 'tv' : 'phone', 'Remote control or touch', LOOK.find(x => x[0] === get('interface'))[1]], ['titles', 'Names in', 'text', 'As titles are shown and searched', get('titles') === '1' ? 'Romaji' : 'English'],
+      ['size', 'Pictures', 'tiles', 'How big titles are shown', SIZE.find(x => x[0] === get('size'))[1]], ['interface', 'Made for', TV ? 'tv' : 'phone', WEB ? 'Mouse, remote control or touch' : 'Remote control or touch', LOOK.find(x => x[0] === get('interface'))[1]], ['titles', 'Names in', 'text', 'As titles are shown and searched', get('titles') === '1' ? 'Romaji' : 'English'],
       ['spoilers', 'Hide synopses', 'hide', 'Keeps stories free of spoilers', onoff('spoilers')], ['report', 'Update my accounts', 'send', 'With what you watch, once you have signed in', onoff('report')], ...(WEB ? [] : [['alerts', 'New episode alerts', 'bell', 'For titles you follow', onoff('alerts')]])];
     if (DROID) all.push(['access', 'Notice episodes by itself', 'eye', N.canSee() ? 'Lantern can see what other apps play' : 'Lets Lantern see what Crunchyroll and others play', N.canSee() ? 'On' : 'Off']);
     if (WEB && N.canKeep()) all.push(['keep', N.keepName, 'phone', N.keepNote, '']);
@@ -733,7 +782,7 @@ async function settings() {
   if (leaveTo === 'privacy' || leaveTo === 'notices') return read(leaveTo === 'privacy' ? 'Privacy policy' : 'Open-source licenses', leaveTo);
   if (leaveTo === 'access') return access();
   if (leaveTo === 'keep') return N.keep(menu, toast);
-  if (redo) { pick(); go(S.section, S.choice, { keep: true }); }
+  if (redo) { pages.clear(); pick(); go(S.section, S.choice, { keep: true }); }
 }
 async function access() {
   const i = await menu('Notice episodes by itself', [{ label: N.canSee() ? 'Open that setting' : 'Turn it on', icon: 'eye', note: 'Android opens a list. Switch Lantern on there.' }, { label: 'Not now', icon: 'close' }], { sub: 'Android calls this notification access. Lantern uses it only to read the name and position of what is playing, on this device. Some services do not share names, and then Lantern asks you instead.' });
@@ -752,7 +801,9 @@ app.addEventListener('click', e => {
   if (d.cat) return go('categories', { cats: [d.cat] });
   if (d.play) return S.rows[0] || true ? watch(+d.play).then(() => settle()) : 0;
   if (d.open || d.lead) return open(+(d.open || d.lead));
-  if (d.voice !== undefined) return N.voice();
+  if (d.keep) return save(+d.keep).then(() => feature(S.feat));
+  if (d.feat !== undefined) return feature(+d.feat);
+  if (d.voice !== undefined) { if (S.section !== 'search') go('search', {}, { typed: true }); return N.voice(); }
   if (d.ask !== undefined) return prompt_();
   if (d.pick) return pickCat(d.pick);
   if (d.try !== undefined) { const q = $('#q'); if (q) q.value = d.try; return search(d.try, true).then(() => { if (TV) light($('#got .card') || $('.ask', body)); }); }
@@ -767,10 +818,11 @@ const holdable = e => { const c = e.target.closest && e.target.closest('.card');
 document.addEventListener('contextmenu', e => { const c = holdable(e); if (c) { e.preventDefault(); if (!TV || WEB) { held = app.contains(c); hold(+c.dataset.id, c.dataset.kind); setTimeout(() => held = false, 700); } } });
 
 function light(el, still) {
-  if (!el) return;
+  if (!el || DESK && !keyed) return;       // with a mouse, nothing is lit but what it points at
   el.focus({ preventScroll: true });
   const line = el.closest('.line, .chips'), s = still || press && press.many ? 'instant' : 'smooth';
   if (line) { const r = el.getBoundingClientRect(), b = line.getBoundingClientRect(); line.last = el; if (r.left < b.left + 20 || r.right > b.right - b.width * .06) line.scrollTo({ left: line.scrollLeft + r.left - b.left - b.width * (r.left < b.left + 20 ? .4 : .5), behavior: s }); }
+  if (DESK && main.contains(el)) { el.scrollIntoView({ block: el.closest('#feature, #head') ? 'end' : 'center', behavior: s }); return; }
   const box = el.closest('.items, .kinds, .opts, .got, .sheet-in, #body');
   if (box) {
     const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(), row = el.closest('.row');
@@ -791,7 +843,7 @@ function hero(c, id) {
 const seenBox = el => { const r = el.getBoundingClientRect(); return r.width && r.height ? r : null; };
 function move(d) {
   const root = top(), cur = root.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : null;
-  if (!cur) return light($('[data-f]', root));
+  if (!cur) return light(DESK && pointed && pointed.isConnected && root.contains(pointed) ? pointed : $$('[data-f]', root).find(x => !$('#rail').contains(x) && x.getBoundingClientRect().top > 60) || $('[data-f]', root));
   const side = d === 'left' || d === 'right', rail = $('#rail');
   if (rail.contains(cur)) {
     const all = $$('[data-go]', rail), i = all.indexOf(cur);
@@ -826,6 +878,8 @@ function move(d) {
 /** Remote control keys. From Android they come through the app, in a browser from the keyboard. */
 function key(name, down, many) {
   if (!TV) return false;
+  if (DESK && name === 'ok' && !(document.activeElement && document.activeElement.dataset.f !== undefined)) return false;
+  if (DESK && down && ['up', 'down', 'left', 'right'].includes(name) && !(document.activeElement.tagName === 'INPUT' && ['left', 'right'].includes(name))) byKeys(true);
   const f = document.activeElement, typing = f && f.tagName === 'INPUT';
   if (typing && !['back', 'up', 'down'].includes(name)) return false;
   if (name === 'ok') {
@@ -836,7 +890,7 @@ function key(name, down, many) {
   if (!down) { if (press && !press.t) press = null; return true; }
   if (name === 'back') return back();
   if (f && f.classList.contains('read') && (name === 'up' || name === 'down')) { f.scrollBy({ top: (name === 'up' ? -.7 : .7) * f.clientHeight, behavior: many ? 'instant' : 'smooth' }); return true; }
-  if (name === 'menu') { const c = f && f.closest('.card'); if (c && c.dataset.id) hold(+c.dataset.id, c.dataset.kind); else settings(); return true; }
+  if (name === 'menu') { const c = f && f.closest('.card'); if (DESK && !c) return false; if (c && c.dataset.id) hold(+c.dataset.id, c.dataset.kind); else settings(); return true; }
   press = { many };
   move(name);
   press = null;
@@ -853,7 +907,10 @@ if (!DROID) {
 function pick() {
   const want = boot.settings.interface;
   TV = want === 'tv' || want !== 'phone' && (N ? N.isTv() : new URLSearchParams(location.search).get('as') === 'tv');
-  document.body.className = (TV ? 'tv' : 'phone') + (WEB ? ' web' : '');
+  DESK = WEB && TV && want !== 'tv' && N.isDesk();
+  document.body.className = (TV ? 'tv' : 'phone') + (WEB ? ' web' : '') + (DESK ? ' desk' : '');
+  if (DESK) desk();
+  $('#bar') && ($('#bar').hidden = !DESK);
   shape();
 }
 /** A phone on its side, or a tablet: everything above the titles goes on one line. Not while the keyboard is up, which also makes the screen low. */
@@ -912,20 +969,78 @@ const shown = () => { const s = $('#splash'); if (!s) return; s.id = 'gone'; s.r
   window.__resume();
   setInterval(() => document.hidden || (upkeep(), update()), 20 * 60e3);
 })();
-if (WEB) {       // a mouse lights what it points at, as the remote does
-  let at = null;
-  document.addEventListener('mousemove', e => {
-    const el = TV && e.target.closest && e.target.closest('[data-f]'), f = document.activeElement;
-    if (!el || el === at && el === f || f && f.tagName === 'INPUT') return;
-    at = el;
-    el.focus({ preventScroll: true });
-    if (S.section === 'home' && el.dataset.id && body.contains(el)) hero(cards[el.dataset.id], el.dataset.id);
-    const k = el.closest('.filter');
-    if (k && el.dataset.kind !== undefined) el.closest('.layer').at(+el.dataset.kind);
-  }, { passive: true });
-  body.addEventListener('scroll', () => { if (TV && body.scrollTop + body.clientHeight > body.scrollHeight - 1200) nearEnd(); }, { passive: true });
+// ---------- at a desk ----------
+let pointed = null;
+function byKeys(on) {
+  if (keyed === on) return;
+  keyed = on;
+  document.body.classList.toggle('keyed', on);
+  const f = document.activeElement;
+  if (!on && f && f.tagName !== 'INPUT') f.blur();
 }
-window.__fresh = marks => { if (!layers.lastElementChild && !S.query && !S.busy) marks ? go(S.section, S.choice, { keep: true }) : S.section === 'home' ? freshHome(turn) : S.section === 'search' ? start() : 0; };     // the browser's core has finished its chores
-const relook = () => { if (!boot) return; const was = TV; TV = boot.settings.interface === 'tv' || boot.settings.interface !== 'phone' && N.isTv(); if (was === TV) return; layers.replaceChildren(); pick(); go(S.section, S.choice, { keep: true }); };
+/** The search field, which stays at the top of every page. */
+function desk() {
+  if ($('#bar')) return;
+  main.insertAdjacentHTML('afterbegin', `<div id="bar"><form class="find">${ico('search')}<input id="q" type="text" placeholder="" aria-label="Search" enterkeyhint="search" autocomplete="off" spellcheck="false" maxlength="120"><kbd title="Press / to search">/</kbd><button type="button" class="wipe" aria-label="Clear">${ico('close')}</button>${N.voice ? `<button type="button" data-voice aria-label="Speak" title="Speak">${ico('mic')}</button>` : ''}</form></div>`);
+  const q = $('#q'), form = $('.find');
+  q.oninput = () => { if (S.section === 'search') { main.scrollTop = 0; return search(q.value); } S.query = q.value; go('search', {}, { typed: true }); };
+  q.onfocus = () => asking();
+  form.onsubmit = e => { e.preventDefault(); if (!q.value.trim()) return; if (S.section !== 'search') { S.query = q.value; go('search'); } else search(q.value, true); remember(); };
+  $('.wipe', form).onclick = () => { q.value = ''; q.focus(); if (S.section === 'search') search('', true); };
+  asking();
+}
+if (WEB) {
+  let x = 0, y = 0;
+  document.addEventListener('mousemove', e => {
+    if (!DESK || e.clientX === x && e.clientY === y) return;       // a page that scrolls under a still mouse does not count
+    x = e.clientX; y = e.clientY;
+    byKeys(false);
+    pointed = e.target.closest ? e.target.closest('[data-f]') : null;
+  }, { passive: true });
+  document.addEventListener('mousedown', e => {      // a press leaves nothing lit behind
+    const b = DESK && e.target.closest('button, .card');
+    if (!b) return;
+    e.preventDefault();
+    byKeys(false);
+    const f = document.activeElement;
+    if (f && f !== document.body && !b.closest('.find')) f.blur();
+  });
+  const from = e => {       // where a menu should open
+    const b = e.target.closest('.chip, .btn, [data-q]');
+    if (e.target.closest('.item')) return;
+    if (e.type === 'contextmenu' && (e.clientX || e.clientY)) spot = { x: e.clientX + 2, y: e.clientY + 2 };
+    else if (b) { const r = b.getBoundingClientRect(); spot = { x: r.left, y: r.bottom + 8, top: r.top - 8 }; }
+    else if (e.target.closest('.card')) { const r = e.target.closest('.card').getBoundingClientRect(); spot = { x: e.clientX || r.left + 30, y: e.clientY || r.top + 60 }; }
+    else spot = null;
+  };
+  document.addEventListener('click', e => {
+    if (!DESK) return;
+    from(e);
+    const k = e.target.closest('[data-q]');
+    if (!k) return;
+    e.stopPropagation();
+    const c = k.closest('.card'), id = +c.dataset.id, what = k.dataset.q;
+    if (what === 'more') return hold(id, c.dataset.kind);
+    if (what === 'watch') return watch(id).then(() => settle());
+    save(id).then(() => { for (const m of $$(`.card[data-id="${id}"] [data-q="save"]`)) { m.innerHTML = ico(cards[id].saved ? 'bookmarked' : 'bookmark'); m.title = cards[id].saved ? 'Remove from my list' : 'Add to my list'; } });
+  }, true);
+  document.addEventListener('contextmenu', e => {
+    if (!DESK) return;
+    const shade = e.target.closest('.shade');
+    if (shade) { e.preventDefault(); if (!e.target.closest('.menu')) shut(shade); return; }
+    from(e);
+  }, true);
+  addEventListener('keydown', e => {
+    if (!DESK || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Tab') return byKeys(true);
+    if (e.key !== '/' || document.activeElement.tagName === 'INPUT') return;
+    e.preventDefault();
+    while (layers.lastElementChild) shut(layers.lastElementChild);
+    $('#q').focus(); $('#q').select();
+  });
+  body.addEventListener('scroll', () => { if (TV && !DESK && body.scrollTop + body.clientHeight > body.scrollHeight - 1200) nearEnd(); }, { passive: true });
+}
+window.__fresh = marks => { if (marks) pages.clear(); if (!layers.lastElementChild && !S.query && !S.busy) marks ? go(S.section, S.choice, { keep: true }) : S.section === 'home' ? freshHome(turn) : S.section === 'search' ? start() : 0; };     // the browser's core has finished its chores
+const relook = () => { if (!boot) return; const was = TV + '' + DESK, tv = boot.settings.interface === 'tv' || boot.settings.interface !== 'phone' && N.isTv(); if (was === tv + '' + (tv && boot.settings.interface !== 'tv' && N.isDesk())) return; layers.replaceChildren(); pick(); go(S.section, S.choice, { keep: true }); };
 window.lantern = { relook, tv: () => TV, call, go, open, act, light, search, connect, toast, ask: prompt_ };       // for Android and the checks
 })();

@@ -24,7 +24,7 @@ Open **[bthy5.github.io/Lantern](https://bthy5.github.io/Lantern/)**. There is n
 
 - **Your history** is kept in that browser. Sign in to AniList or MyAnimeList under Settings > Accounts, and what you mark goes to your account too, and shows on your other devices.
 - **iPhone and iPad:** in Safari, press Share, then Add to Home Screen. Lantern then opens like an app. Safari can delete what a site keeps after a week without a visit, but leaves sites on the Home Screen alone. The one on the Home Screen starts fresh, so sign in there.
-- **On a computer** it works with a mouse or the arrow keys. Right-click a title, or hold Enter, for more. Chrome and Edge can install it from Settings.
+- **On a computer** it is made for a mouse. Point at a title for Watch, My list and more, or right-click it. Press / to search from any page, and use your browser's Back to return to where you were. The arrow keys work too. Chrome and Edge can install it from Settings. For a computer with a remote, set Settings > Made for to TV.
 - **Watch** opens the streaming service, in its app where the phone has it. When you come back, Lantern asks what you watched. A page cannot see other apps or Kodi, so noticing episodes by itself, Kodi and new episode alerts are only in the other versions.
 
 It needs Safari 16.4, Chrome 111, Edge 111, Firefox 113 or later. The first visit downloads about 7 MB. After that it opens without a connection too, with what it has.

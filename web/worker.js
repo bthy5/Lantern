@@ -3,6 +3,7 @@
 'use strict';
 const HERE = new URL('.', self.location).href, VERSION = new URL(self.location).searchParams.get('v');
 const todo = [];
+let touched = 0, waited = 0;       // when the person last did something; since when a chore is waiting
 let py = null, core = null, call = null, dirty = false, saving = null, idle = 0, chores = false;
 const say = (what, x) => postMessage({ what, ...x });
 
@@ -27,7 +28,7 @@ function save() {
     py.unpackArchive(await code, 'zip', { extractDir: '/core' });
     py.runPython('import sys; sys.path.insert(0, "/core"); import web_app');
     core = py.pyimport('web_app');
-    core.start('/data', VERSION, HERE);
+    core.start('/data', VERSION.split('-')[0], HERE);
     call = py.pyimport('lantern_app').call;
     say('ready');
     run();
@@ -51,11 +52,16 @@ function run() {
 }
 function chore() {
   if (todo.length) return run();
+  const now = Date.now();
+  waited = waited || now;
+  if (now - touched < 900 && now - waited < 15000) { idle = setTimeout(chore, 250); return; }
+  waited = 0;
   const left = core.next_();
+  if (Date.now() - now > 400) console.log(`a chore took ${Date.now() - now} ms`);
   if (left < 0) return;
   chores = left > 0;
   save();
   if (!left) say('fresh', { marks: core.news() });
   setTimeout(run, 0);
 }
-onmessage = e => { todo.push(e.data); run(); };
+onmessage = e => { if (e.data.method === 'busy') { touched = Date.now(); return; } todo.push(e.data); run(); };
