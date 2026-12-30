@@ -229,7 +229,7 @@ function taken(p, focus, mine) {
     S.rows.forEach(r => note(r.items));
     heading();
     if (first) { draw(p.message, focus); if (S.items.length) console.log(`shown ${S.section} ${S.items.length}`); }
-    else { $('.grid', body).insertAdjacentHTML('beforeend', fresh.map(c => card(c)).join('')); $$('.more', body).forEach(x => x.remove()); }
+    else { $('#trend, .grid', body).insertAdjacentHTML('beforeend', fresh.map(c => card(c)).join('')); $$('.more', body).forEach(x => x.remove()); }
     if (first && S.section === 'home') freshHome(mine);
     if (first && S.section === 'foryou') call('foryou').then(async more => { if (more && mine === turn) { const p = await call('page', { section: 'foryou', choice_: S.choice }); if (mine === turn) added(p.items, p.message); } }).catch(e => S.items.length || trouble(e));
 }
@@ -491,7 +491,34 @@ async function open(id, { surprised } = {}) {
 async function settle() {
   if (layers.lastElementChild) { if (layers.lastElementChild.fresh) layers.lastElementChild.fresh(); return; }
   if (['mylist', 'watched'].includes(S.section)) return again();
+  await thin();
   if (S.section === 'home') freshHome(turn);
+}
+/** With Not watched on, and in For you, a title leaves the page once it has been watched. The rest stays where it is. */
+async function thin() {
+  const mine = turn;
+  if (!S.items.length) return;
+  let out;
+  try { out = new Set(await call('gone', { section: S.section, choice_: S.choice, ids: S.items.map(c => c.id) })); } catch (e) { return console.warn(e.message); }
+  if (mine !== turn || !out.size) return;
+  const stays = c => !out.has(c.id), kept = pages.get(pageKey());
+  S.items = S.items.filter(stays);
+  if (kept) kept.items = kept.items.filter(stays);
+  if (!S.items.length) {
+    await again();
+    if (TV && !layers.lastElementChild && !app.contains(document.activeElement)) light($('.card', body) || $('.chip', head) || $('#rail .on'));
+    return;
+  }
+  const lead = $('[data-lead]', body), f = document.activeElement;
+  if (lead && out.has(+lead.dataset.lead)) { const y = main.scrollTop; draw('', false); main.scrollTop = y; }
+  else {
+    const all = $$('.card', $('#trend, #got, .grid', body)), left = all.filter(b => !out.has(+b.dataset.id)), i = all.indexOf(f);
+    for (const b of all) if (!left.includes(b)) b.remove();
+    if (TV && i >= 0 && !f.isConnected) light(all.slice(i).find(b => b.isConnected) || left[left.length - 1], true);
+    if (DESK) feature(S.feat || 0);
+  }
+  if (S.section !== 'search') heading();
+  if (S.items.length < 21) nearEnd();
 }
 async function save(id) { const { on, said } = await call('save', { id }); if (cards[id]) cards[id].saved = on; toast(said || (on ? 'Added to My list' : 'Removed from My list')); marks(id); }
 function marks(id) { for (const b of $$(`.card[data-id="${id}"]`)) { const c = cards[id], m = $('.mark', b), i = c.watched ? 'check' : c.saved ? 'bookmarked' : ''; if (m) m.remove(); if (i) $('.pic', b).insertAdjacentHTML('beforeend', `<span class="mark">${ico(i)}</span>`); } }

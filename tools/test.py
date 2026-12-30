@@ -210,6 +210,24 @@ w.store.mark(H.M[1], 80); click(9000, R['season']); it_ = [i for i in w.getContr
 n_ = len(w.items); w.choice.pick('unseen', True); w.filtered(); time.sleep(.4); assert len(w.items) == n_ - 1 and ('unseen', True) in w.chips
 click(9000, R['home']); assert ('unseen', True) in w.chips and 2 not in [m['id'] for m in w.items]; chip(('unseen', True)); assert 2 in [m['id'] for m in w.items] and not w.store.d['hide_seen']
 w.store.mark(H.M[1], None)
+# with Not watched on, a title leaves the page as soon as it is marked, and the focus goes to the one that takes its place
+def ids(): return [w.entry(x)[0]['id'] for x in w.items]
+def marks_(i, how, cid=None):
+    cid = cid or ui.VIEW_ID[w.view]; w.setFocusId(cid); w.getControl(cid).pos = i; H.DIALOG[:] = [2, 0]
+    if how == 'hold': w.onAction(ACT(117))
+    else:
+        def go(d): H.DIALOG[:] = [0]; press(d, 'watched')
+        H.Win.script = go; w.launch(w.entry(w.items[i])[0]); H.Win.script = None
+    time.sleep(.4)
+for sec_ in ('season', 'home'):
+    click(9000, R[sec_]); w.choice.pick('unseen', True); w.filtered(); time.sleep(.4); had_ = ids(); g_ = w.getControl(ui.VIEW_ID[w.view])
+    marks_(1, 'hold'); assert str(had_[1]) in w.store.d['watched'] and ids() == had_[:1] + had_[2:] == [i for i in had_ if i != had_[1]] and g_.pos == 1 and len([i for i in g_.items if i.label != 'Show more']) == len(ids()), (sec_, had_, ids(), g_.pos)
+    marks_(2, 'page'); assert ids() == [i for i in had_ if i not in (had_[1], had_[3])] and g_.pos == 2, (sec_, had_, ids(), g_.pos)
+    marks_(len(w.items) - 1, 'hold'); assert g_.pos == len(w.items) - 1 and had_[-1] not in ids()
+    w.choice.pick('unseen', None); w.filtered(); time.sleep(.4); assert ids() == had_; marks_(0, 'hold'); assert ids() == had_ and 'check' in g_.items[0].p['mark']       # without it they stay, with a mark
+    w.store.d['watched'].clear(); w.store.save(); w.know()
+click(9000, R['season']); w.choice.pick('unseen', True); w.filtered(); time.sleep(.4); w.items = w.items[:1]; w.more = False; w.render(); marks_(0, 'hold'); assert len(w.items) > 1 and w.foc == ui.VIEW_ID[w.view]       # the last one: looks for more
+w.store.d['watched'].clear(); w.store.save(); w.know(); w.choice.pick('unseen', None); w.filtered(); time.sleep(.4)
 # more titles load before the end is reached
 w.more, w.next_page = True, 2; grid_ = w.getControl(ui.VIEW_ID[w.view]); grid_.pos = 3; w.setFocusId(ui.VIEW_ID[w.view]); w.items = w.items[:12]; w.render(); grid_.pos = 3; w.onAction(ACT(4)); time.sleep(.5)
 assert len(w.items) == 22 and grid_.pos == 3 and not w.more and [i.label for i in grid_.items].count('Show more') == 0, (len(w.items), grid_.pos)

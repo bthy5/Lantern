@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="script.lantern" name="Lantern" version="2.7.1" provider-name="Lantern">
+<addon id="script.lantern" name="Lantern" version="2.7.2" provider-name="Lantern">
   <requires><import addon="xbmc.python" version="3.0.1"/></requires>
   <extension point="xbmc.python.script" library="default.py"><provides>video executable</provides></extension>
   <extension point="xbmc.service" library="service.py"/>
@@ -9,7 +9,8 @@
     <description lang="en_GB">Finds your next anime from what you watch and like, keeps your watch history from AniList, MyAnimeList, Kitsu and Kodi in one place, and takes you straight to the next episode in your own add-ons and streaming apps. Categories you can mix, a weekly calendar, watch order, and search that understands nicknames, typos and descriptions. Title information comes from AniList. The catalog contains information from anime-offline-database, made available under the ODbL. Lantern does not supply video.</description>
     <platform>all</platform>
     <license>MIT</license>
-    <news>2.7.1: Lantern also runs in the browser, for iPhone, iPad and computers: bthy5.github.io/Lantern. Suggested searches no longer cut names such as Re:ZERO short.
+    <news>2.7.2: With Not watched on, a title leaves the page as soon as you mark it as watched.
+2.7.1: Lantern also runs in the browser, for iPhone, iPad and computers: bthy5.github.io/Lantern. Suggested searches no longer cut names such as Re:ZERO short.
 2.7.0: A new search page: ask for a title, a category or describe what happens in it, and start from titles picked for you. Not for me stops a title from being suggested, and shows you left behind leave Continue watching. Keep my lists matched, off by default in Settings, brings AniList and MyAnimeList together.
 2.6.2: The app finds and installs its updates reliably, also in the background, and has a button to check for one. An update that is ready stays at the top of Home.
 2.6.1: In the app, titles get much more room: the whole screen is used, the bar at the bottom is slimmer, and a phone or tablet on its side has a layout of its own. Signing in to AniList or MyAnimeList also sends what you marked before.

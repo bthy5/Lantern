@@ -269,6 +269,11 @@ class App:
                 out['message'] = nothing if c.tokens() else 'Nothing here right now.'
         return out
 
+    def do_gone(self, section, choice_, ids):
+        """Which of the titles on a page no longer belong there, because the person has watched them since."""
+        out = self.state if section == 'foryou' else self.done if section != 'calendar' and self.chosen(section, choice_).d['unseen'] else ()
+        return [i for i in ids if i in out]
+
     def rows_mylist(self):
         out = [(m, '') for m in reversed(list(self.d['saved'].values())) if self.adults or not smart.is_adult(m)]
         have = {m['id'] for m, _ in out}

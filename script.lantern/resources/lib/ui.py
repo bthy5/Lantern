@@ -881,7 +881,8 @@ class MainWindow(xbmcgui.WindowXML):
             self.show_title()
             self.setProperty('view', self.view)
             self.fill_chips()
-            self.render(select=was['pos'])
+            if not self.thin(VIEW_ID[self.view], was['pos']):
+                self.render(select=was['pos'])
             row = [k for k, _ in self.slots].index(was['row']) if self.fill_rows() and was.get('row') in [k for k, _ in self.slots] else -1
             self.focus(SLOTS[row] if row >= 0 else VIEW_ID[self.view] if self.items else 73)
             if self.section == 'home':
@@ -1714,17 +1715,49 @@ class MainWindow(xbmcgui.WindowXML):
     def after_mark(self, cid, pos):
         """My list or Watched changed: update the page, or just the corner of that one title."""
         self.know()
+        here, gone = self.slot_of(cid), self.thin(cid, pos)
         if self.section == 'home':
-            here = self.slot_of(cid)
             self.fill_rows()
             if here:
                 return self.focus(cid if self.slot_of(cid) else SLOTS[0] if self.slots else 52)
         if self.section in LISTS:
             return self.reload(keep_focus=True)
-        rows = self.results if cid == 71 else self.items
+        if gone:
+            return
+        rows =self.results if cid == 71 else self.items
         if cid and 0 <= pos < len(rows) and pos < self.getControl(cid).size():
             k = str(self.entry(rows[pos])[0]['id'])
             self.getControl(cid).getListItem(pos).setProperties({'mark': glyph('check' if k in self.done else 'bookmarked' if k in self.store.d['saved'] else '')})
+
+    def thin(self, cid=0, pos=-1):
+        """With Not watched on, a title leaves the page once it has been watched. True if any did. LISTS are read again instead."""
+        out = lambda rows: [n for n, x in enumerate(rows) if str(self.entry(x)[0]['id']) in self.done]
+        if self.section == 'search':
+            if not self.schoice.d['unseen'] or not out(self.results):
+                return False
+            self.show_results()
+            if self.results:
+                self.getControl(71).selectItem(max(0, min(pos, len(self.results) - 1)))
+            else:
+                self.setProperty('message', 'Nothing fits all of that. Take off a filter above.')
+                if cid == 71:
+                    self.focus(77)
+            return True
+        gone = out(self.items) if self.section not in LISTS + ('calendar',) and self.choice.d['unseen'] else []
+        if not gone:
+            return False
+        box = VIEW_ID[self.view]
+        pos = pos if cid == box and pos >= 0 else max(0, self.getControl(box).getSelectedPosition())
+        self.items = [x for n, x in enumerate(self.items) if n not in gone]
+        if not self.items:
+            self.reload(keep_focus=cid != box)
+            return True
+        if self.getProperty('busy'):        # more titles are on their way, counted from the old end
+            self.token += 1
+            self.setProperty('busy', '')
+        self.render(select=max(0, min(pos - sum(n < pos for n in gone), len(self.items) - 1)))
+        self.near_end()
+        return True
 
     def watch_now(self, media, other=False):
         self.setProperty('busy', '1')
@@ -1883,6 +1916,9 @@ class MainWindow(xbmcgui.WindowXML):
         elif before != state() and (cid in VIEW_ID.values() or cid in SLOTS or cid == 71):
             self.after_mark(cid, self.getControl(cid).getSelectedPosition())
             self.how_was_it()
+        elif before != state():     # opened from somewhere else, such as Surprise me
+            self.know()
+            self.thin()
 
     def onClick(self, cid):
         try:

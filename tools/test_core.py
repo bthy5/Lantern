@@ -121,6 +121,10 @@ assert LS.liking(dict(LS.entry('now', 0, 2), left=True), 70) < 0 < LS.liking(LS.
 acc_ = AC.Accounts(tempfile.mkdtemp()); acc_.load(); acc_.d['signed'] = {'anilist': {'name': 'x', 'token': 't'}}; acc_.save(); acc_.drop(aot, 2); w_ = acc_.d['waiting'][0]; assert w_['as'] == 'dropped' and not acc_.ahead(w_, AC.NONE) and acc_.ahead(w_, {'status': 'dropped', 'progress': 2, 'score': 0}) and acc_.ahead(w_, {'status': 'done', 'progress': 25, 'score': 0, 'again': False}), w_
 real_have, real_call, posted_ = AC.Accounts.have, AC.call, []; AC.call = lambda url, d, *a, **k: posted_.append(d) or {}; AC.Accounts.have = classmethod(lambda c, s, ids, t: {ids[0]: {'status': 'now', 'progress': 5, 'score': 80, 'again': False}}); AC.Accounts.send(w_, 't')
 assert posted_[0]['variables'] == {'status': 'DROPPED', 'id': aot['id']}, posted_; AC.Accounts.have, AC.call = real_have, real_call        # neither the rating nor the episodes there change
+# what does not belong on a page any more: watched ones with Not watched on, anything known in For you
+hid_ = A.d.get('hide_seen'); do('rate', id=2, score=80); every = [m['id'] for m in K.M]; over_ = lambda s, u: do('gone', section=s, choice_={'unseen': u}, ids=every)
+assert 2 in over_('categories', True) == over_('search', True) == [i for i in every if i in A.done] and not over_('categories', None) and not over_('calendar', True) and over_('foryou', None) == [i for i in every if i in A.state]
+do('rate', id=2, score=None); assert 2 not in over_('home', True); A.d['hide_seen'] = hid_; A.save()
 # alerts: titles being followed, once, and not on the first look
 assert do('alerts') == []; A.d['alerted'] = time.time() - 7200; do('save', id=19) if not A.d['saved'].get('19') else 0
 A.api.calendar = lambda a, b: [{'airingAt': time.time() - 60, 'episode': 8, 'media': K.M[18]}, {'airingAt': time.time() - 60, 'episode': 8, 'media': K.M[20]}, {'airingAt': time.time() + 60, 'episode': 9, 'media': K.M[18]}]

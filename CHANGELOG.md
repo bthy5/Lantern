@@ -1,5 +1,11 @@
 # Changes
 
+## 2.7.2
+
+- With Not watched on, a title leaves the page as soon as you mark it as watched or finish its last episode. Before, it stayed until the page was opened again. This goes for every page with that filter and for search, in the app, the browser and Kodi. The rest of the page stays where it is.
+- In the app and the browser, For you does the same.
+- On a TV, Trending on Home in the app loads more titles when you get to the end.
+
 ## Browser version, 28 December 2026
 
 - Made for a mouse on computers. The whole page scrolls, text and pictures are sized for a desk instead of a couch, and nothing stays lit behind the pointer.
