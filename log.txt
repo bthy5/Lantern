@@ -1,0 +1,2 @@
+--------- beginning of main
+12-30 04:00:10.778  6120  6120 I Lantern : shown home 50 (231)
